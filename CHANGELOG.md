@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0 (2026-12-30)
+
+- First normal release: simple route-only cancellation checks after one-time app-factory configuration, with automatic connected and cancellation controls.
+- Includes explicit advanced contracts, independent observation, structured results, Node/Express examples and TypeScript declarations.
+- Supports scoped HTTP/1.1 GET testing only. Database, AI-provider and URL-only downstream observation adapters are not included; see README and roadmap.
+
 ## 0.1.0-beta.2 (2026-12-30, release candidate)
 
 - Introduced assertCancellation and createCancellationTester: a one-call test or one-time setup for route-only tests with a normal completion control and real cancellation check, using a standard Node or Express app factory and configurable local upstream.

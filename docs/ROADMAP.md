@@ -1,6 +1,6 @@
 # Roadmap
 
-## Beta: implemented
+## 0.1.0: implemented
 
 - Independent event ledger, bounded observation and cleanup, typed contracts and structured error/timeline.
 - Local HTTP/1.1 GET disconnect, timeout and streaming harness.

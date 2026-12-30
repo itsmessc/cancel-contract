@@ -1,6 +1,6 @@
 # Developer guide
 
-CancelContract verifies cancellation contracts using real HTTP/1.1 loopback requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install the beta from npm once the beta tag is live. From the source checkout run npm run verify:pack -- --publishable-candidate after npm ci, then install the resulting tarball in another project as shown in the README.
+CancelContract verifies cancellation contracts using real HTTP/1.1 loopback requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install with npm install --save-dev cancel-contract. From the source checkout run npm run verify:pack -- --publishable-candidate after npm ci, then install the resulting tarball in another project as shown in the README.
 
 ## Simple API: the recommended first test
 

@@ -9,10 +9,10 @@ CancelContract is a zero-runtime-dependency testing library for Node.js backends
 Node.js **22.24+ (22.x)** or **24.14+ (24.x)**, ESM, JavaScript or TypeScript. Add CancelContract only to your testing dependencies:
 
 ~~~bash
-npm install --save-dev cancel-contract@beta
+npm install --save-dev cancel-contract
 ~~~
 
-This is an experimental 0.x beta. If the registry beta tag is not live yet, use [the source installation](#build-and-test-from-source) below. No server setup, production middleware, runtime dependency or paid account is required to run tests.
+Version 0.1.0 is an early release with intentionally scoped HTTP testing capabilities. If you want to test from a checkout, use [the source installation](#build-and-test-from-source) below. No server setup, production middleware, runtime dependency or paid account is required to run tests.
 
 ## Quickstart
 

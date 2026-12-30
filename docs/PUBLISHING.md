@@ -25,7 +25,7 @@ Use your own npm account with two-factor authentication. Do not paste credential
 npm login --registry=https://registry.npmjs.org/
 npm whoami --registry=https://registry.npmjs.org/
 npm view cancel-contract name version --registry=https://registry.npmjs.org/
-npm publish ./artifacts/publishable/cancel-contract-0.1.0-beta.2.tgz --dry-run --tag beta --access public --ignore-scripts --registry=https://registry.npmjs.org/
+npm publish ./artifacts/publishable/cancel-contract-0.1.0.tgz --dry-run --tag latest --access public --ignore-scripts --registry=https://registry.npmjs.org/
 ~~~
 
 A registry 404 does not reserve a name. Dry-run does not create a package. Do not use staging as a substitute for permission.
@@ -33,8 +33,8 @@ A registry 404 does not reserve a name. Dry-run does not create a package. Do no
 ## Publish only after approval
 
 ~~~bash
-npm publish ./artifacts/publishable/cancel-contract-0.1.0-beta.2.tgz --tag beta --access public --ignore-scripts --registry=https://registry.npmjs.org/
-npm view cancel-contract@0.1.0-beta.2 version dist.integrity --registry=https://registry.npmjs.org/
+npm publish ./artifacts/publishable/cancel-contract-0.1.0.tgz --tag latest --access public --ignore-scripts --registry=https://registry.npmjs.org/
+npm view cancel-contract@0.1.0 version dist.integrity --registry=https://registry.npmjs.org/
 npm dist-tag ls cancel-contract --registry=https://registry.npmjs.org/
 ~~~
 

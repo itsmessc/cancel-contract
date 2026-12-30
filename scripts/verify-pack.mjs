@@ -8,7 +8,7 @@ const manifest=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
 const mode=candidateMode();
 requireCandidateVisibility(manifest,mode);
 assert.equal(manifest.license,'MIT');
-assert.match(manifest.version,/^\d+\.\d+\.\d+-beta\.\d+$/);
+assert.match(manifest.version,/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-beta\.(?:0|[1-9]\d*))?$/);
 assert.equal(manifest.type,'module');
 assert.equal(manifest.main,'./dist/index.js');
 assert.equal(manifest.types,'./dist/index.d.ts');

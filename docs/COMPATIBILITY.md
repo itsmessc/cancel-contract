@@ -1,10 +1,10 @@
 # Compatibility
 
-CancelContract is an experimental ESM-only Node.js testing package. Supported engine ranges are Node 22.24.0+ in the 22.x line and Node 24.14.0+ in the 24.x line. JavaScript and TypeScript consumers are supported.
+CancelContract is an early-release ESM-only Node.js testing package. Supported engine ranges are Node 22.24.0+ in the 22.x line and Node 24.14.0+ in the 24.x line. JavaScript and TypeScript consumers are supported.
 
-## Verified beta engineering
+## Verified engineering
 
-The beta.2 core and simplified API were tested locally using Node 24.14.0 with npm 11.9.0 on Windows x64 and Ubuntu WSL2 x64: 128 source tests and 15 independent installed-artifact tests per platform, plus compiler/declaration checks, lint, healthy and deliberately broken demos, and dependency audits. The 11 focused simplified-API tests were also run on Windows Node 22.24.0 and 24.24.0. Those focused runs are not full package-matrix coverage. The repository's hosted CI is configured for Node 22.24.0, 24.14.0 and 24.24.0 on Windows, Linux and macOS; consult Actions for observed results, not implied coverage.
+The core and simplified API introduced in the preceding release candidate were tested locally using Node 24.14.0 with npm 11.9.0 on Windows x64 and Ubuntu WSL2 x64: 128 source tests and 15 independent installed-artifact tests per platform, plus compiler/declaration checks, lint, healthy and deliberately broken demos, and dependency audits. The 11 focused simplified-API tests were also run on Windows Node 22.24.0 and 24.24.0. Those focused runs are not full package-matrix coverage. The repository's hosted CI is configured for Node 22.24.0, 24.14.0 and 24.24.0 on Windows, Linux and macOS; consult Actions for observed results, not implied coverage.
 
 ## Scope
 
