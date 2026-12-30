@@ -33,3 +33,5 @@ export { runProtocolContract, assertProtocolContract, assertProtocolCancellation
 export type { Protocol, ProtocolPhase, LocalTls, ProtocolTarget, ProtocolSetupContext, PreparedProtocolScenario, ProtocolScenarioOptions, ProtocolFixtureOptions, ProtocolFixtureVerification, ProtocolCancellationTester } from './protocols/run.js';
 export { assertPostgresCancellation, createPostgresCancellationTester } from './postgres.js';
 export type { PostgresQueryResult, PostgresQueryClient, PostgresPoolClient, PostgresPool, PostgresTestDatabase, ObservedPostgresClient, ObservedPostgresPool, PostgresCancellationOptions, PostgresCancellationVerification, PostgresCancellationTester } from './postgres.js';
+export { watchOpenAIBackgroundResponse } from './probes/openai.js';
+export type { OpenAIBackgroundObserverOptions } from './probes/openai.js';

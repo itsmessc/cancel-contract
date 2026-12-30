@@ -80,7 +80,8 @@
     "docs/OBSERVATION.md",
     "docs/URL-TESTING.md",
     "docs/PROTOCOLS.md",
-    "examples/provider-status/*.mjs"
+    "examples/provider-status/*.mjs",
+    "docs/AI-PROVIDER.md"
   ],
   "repository": {
     "type": "git",
