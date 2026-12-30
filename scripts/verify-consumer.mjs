@@ -22,7 +22,7 @@ try{
   writeFileSync(join(cwd,'package.json'),JSON.stringify({name:'cancelcontract-clean-consumer',version:'0.0.0',private:true,type:'module'},null,2)+'\n');
   const env={...isolatedConfig(cwd),CANCELCONTRACT_EXPECT_VERSION:manifest.version,CANCELCONTRACT_EXPECT_PRIVATE:String(mode.private)};
   const npmOptions={env};
-  for(const name of ['smoke.test.mjs','simple.test.mjs','express.test.mjs','types.ts','tsconfig.json'])copyFileSync(join(root,'tests/consumer',name),join(cwd,name));
+  for(const name of ['smoke.test.mjs','simple.test.mjs','commonjs.test.cjs','express.test.mjs','types.ts','commonjs.cts','tsconfig.json'])copyFileSync(join(root,'tests/consumer',name),join(cwd,name));
   console.log('Packed consumer: '+process.version+' '+process.platform+' sha256='+manifest.sha256);
   console.log(npm(['install','--offline','--ignore-scripts','--no-audit','--no-fund','--save-exact',file],cwd,npmOptions).trim());
   const installed=join(cwd,'node_modules','cancel-contract');
@@ -31,13 +31,13 @@ try{
   const before=JSON.parse(npm(['ls','--omit=dev','--all','--json'],cwd,npmOptions));
   assert.deepEqual(Object.keys(before.dependencies??{}),['cancel-contract']);
   assert.deepEqual(Object.keys(before.dependencies['cancel-contract'].dependencies??{}),[]);
-  console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs'],cwd,{env}).trim());
+  console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs','commonjs.test.cjs'],cwd,{env}).trim());
   const nodeTypes=process.versions.node.startsWith('22.')?'22.20.8':'24.19.5';
   console.log(npm(['install','--ignore-scripts','--no-audit','--no-fund','--save-dev','--save-exact',
     'typescript@5.9.3','@types/node@'+nodeTypes,'express@5.3.0','vitest@5.1.2','ajv@8.21.0'],cwd,npmOptions).trim());
   assert.equal(lock().packages['node_modules/cancel-contract'].integrity,manifest.integrity);
   run(process.execPath,[join(cwd,'node_modules','typescript','bin','tsc'),'-p','tsconfig.json'],cwd,{env});
-  console.log('Packed consumer declarations passed (TypeScript 5.9.3 / @types/node '+nodeTypes+')');
+  console.log('Packed consumer ESM and CommonJS declarations passed (TypeScript 5.9.3 / @types/node '+nodeTypes+')');
   console.log(run(process.execPath,[join(cwd,'node_modules','vitest','vitest.mjs'),'run','express.test.mjs','--environment','node'],cwd,{env}).trim());
   for(const example of ['node-http','express']){
     for(const demo of ['demo.mjs','quickstart.mjs'])for(const broken of [false,true]){

@@ -6,7 +6,7 @@ CancelContract is a zero-runtime-dependency testing library for Node.js backends
 
 ## Installation
 
-Node.js **22.24+ (22.x)** or **24.14+ (24.x)**, ESM, JavaScript or TypeScript. Add CancelContract only to your testing dependencies:
+Node.js **22.24+ (22.x)** or **24.14+ (24.x)**, with ESM or CommonJS, JavaScript or TypeScript. Add CancelContract only to your testing dependencies:
 
 ~~~bash
 npm install --save-dev cancel-contract
@@ -48,6 +48,19 @@ await assertCancellation({
   app: url => createApp({ searchUrl: url }),
   path: '/api/search'
 });
+~~~
+
+CommonJS projects use the same API with synchronous module loading, without a second build or dynamic import:
+
+~~~js
+const test = require('node:test');
+const { createCancellationTester } = require('cancel-contract');
+const { createApp } = require('./app.cjs');
+
+const check = createCancellationTester({
+  app: url => createApp({ searchUrl: url })
+});
+test('abandoned search', () => check('/api/search'));
 ~~~
 
 Both can be used with Vitest or another compatible async test runner. For complete runnable applications see [plain Node](https://github.com/itsmessc/cancel-contract/tree/main/examples/node-http) and [Express](https://github.com/itsmessc/cancel-contract/tree/main/examples/express).
@@ -101,7 +114,7 @@ See [the developer guide](https://github.com/itsmessc/cancel-contract/blob/main/
 - Real database queries need a genuine database-side cancellation and resource-release probe. A PostgreSQL adapter is planned, not included.
 - For AI services, closing an HTTP connection does not prove remote generation or billing stopped. That requires provider-side evidence.
 - A URL alone cannot verify invisible downstream work. Use a test-only app factory and configurable dependency, or supply independent probes.
-- Only local test-owned HTTP/1.1 GET requests today. No arbitrary production URL testing, HTTPS, HTTP/2, WebSocket, request-body uploads or CJS support. No monkeypatching or telemetry.
+- Only local test-owned HTTP/1.1 GET requests today. No arbitrary production URL testing, HTTPS, HTTP/2, WebSocket, request-body uploads. No monkeypatching or telemetry.
 
 ## Build and test from source
 

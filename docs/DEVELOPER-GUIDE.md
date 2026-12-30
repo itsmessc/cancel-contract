@@ -2,6 +2,12 @@
 
 CancelContract verifies cancellation contracts using real HTTP/1.1 loopback requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install with npm install --save-dev cancel-contract. From the source checkout run npm run verify:pack -- --publishable-candidate after npm ci, then install the resulting tarball in another project as shown in the README.
 
+## CommonJS usage
+
+Install the package exactly as for ESM. In a CommonJS project use `const { createCancellationTester, assertCancellation } = require('cancel-contract');`. Both return promises as usual. No dynamic import, wrapper or separate artifact is needed, and mixing the two formats in one Node process preserves class identity.
+
+A TypeScript CommonJS file (`.cts` or a CommonJS package with NodeNext resolution) can use `import cancel = require('cancel-contract');` to access named functions and types, including `cancel.CancellationTester`. The JSON Schema subpath also supports CommonJS require. See the compatibility guide for the verified Node and TypeScript versions.
+
 ## Simple API: the recommended first test
 
 ~~~js

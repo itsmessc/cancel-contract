@@ -13,7 +13,7 @@ assert.equal(manifest.type,'module');
 assert.equal(manifest.main,'./dist/index.js');
 assert.equal(manifest.types,'./dist/index.d.ts');
 assert.deepEqual(manifest.exports,{
-  '.':{types:'./dist/index.d.ts',import:'./dist/index.js'},
+  '.':{types:'./dist/index.d.ts',import:'./dist/index.js',require:'./dist/index.js'},
   './result.schema.json':'./docs/result.schema.json',
 });
 for(const name of ['dependencies','optionalDependencies','peerDependencies','bundledDependencies','bundleDependencies']){

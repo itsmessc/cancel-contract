@@ -26,7 +26,7 @@ function scenario(cooperative,phase,action='disconnect'){
   return {contract,options};
 }
 
-test('resolve installed tarball rather than workspace and enforce ESM exports',async()=>{
+test('resolve installed tarball rather than workspace and enforce public exports',async()=>{
   const installed=join(process.cwd(),'node_modules','cancel-contract');
   assert.ok(!lstatSync(installed).isSymbolicLink());
   assert.equal(realpathSync(fileURLToPath(import.meta.resolve('cancel-contract'))),realpathSync(join(installed,'dist/index.js')));
@@ -38,7 +38,10 @@ test('resolve installed tarball rather than workspace and enforce ESM exports',a
   assert.equal(schema.title,'CancelContract result report v1');
   assert.equal(schema.$schema,'https://json-schema.org/draft/2020-12/schema');
   await assert.rejects(import('cancel-contract/dist/core/ledger.js'),{code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
-  assert.throws(()=>createRequire(import.meta.url)('cancel-contract'),{code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+  const required=createRequire(import.meta.url)('cancel-contract');
+  const imported=await import('cancel-contract');
+  assert.equal(required,imported);
+  assert.equal(required.ContractAssertionError,ContractAssertionError);
 });
 for(const phase of ['pre-headers','stream']){
   test('fresh consumer '+phase+' cooperative passes',async()=>{

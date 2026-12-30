@@ -10,5 +10,5 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true
   },
-  "include": ["types.ts"]
+  "include": ["types.ts", "commonjs.cts"]
 }
