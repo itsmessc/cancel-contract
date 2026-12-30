@@ -22,3 +22,5 @@ export type { CancellationOptions, CancellationVerification, CancellationTester 
 export type { FixtureResponse } from './fixtures/stalled.js';
 export { watchOperation } from './probes/poll.js';
 export type { OperationObserver, OperationObserverOptions, OperationSnapshot, ObservedOperationState } from './probes/poll.js';
+export { createMultiCancellationTester } from './multi.js';
+export type { MultiCancellationOptions } from './multi.js';

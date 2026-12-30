@@ -28,3 +28,30 @@ Declare the observed operation's capabilities as all five signals and choose its
 A successful terminal and released snapshot must be obtained before the declared cancellation bound. A missing start, read error, timeout, malformed snapshot or nonmonotonic state is fail-closed, not a pass. A polling job uses monotonic timing, one in-flight read, interruptible waits and bounded lifetime. Cleanup aborts its own reads; a noncooperative caller callback cannot be forcibly terminated. The result timeline records only lifecycle enums and times, not provider request IDs, response bodies, URLs, credentials, or underlying errors.
 
 **AI services**: If a provider documents a cancellation status and independently exposes resource release, a caller can map those states through this helper. Closing an HTTP client connection, receiving an AbortError, or observing a stopped local stream does not establish that remote generation or billing ceased. Billing requires separate provider-side records with appropriate permissions and timing. Do not run paid remote operations for tests by default; use a disposable synthetic local service unless explicitly testing your provider's owned sandbox.
+
+## Several independent HTTP dependencies
+
+For a route that starts multiple downstream HTTP calls in parallel, configure
+the actual app once with distinct controlled URLs:
+
+~~~js
+import { createMultiCancellationTester } from 'cancel-contract';
+
+const check = createMultiCancellationTester({
+  dependencies: ['search', 'recommendations'],
+  app: urls => createApp({
+    searchUrl: urls.search,
+    recommendationsUrl: urls.recommendations
+  })
+});
+await check('/api/search');
+~~~
+
+All configured dependencies must actually start, and all must independently
+cancel and release after the real disconnect. The connected control proves
+each completes normally, using the default JSON response or per-dependency
+responses. A single ignored downstream operation fails the test. Supported:
+2 to 16 distinct concurrently started HTTP dependencies, pre-headers GET.
+Sequential dependencies that cannot start simultaneously, mixed durable-work
+policies, and non-HTTP providers require explicit advanced contracts. Each
+dependency has a fresh local scope target and separate evidence.
