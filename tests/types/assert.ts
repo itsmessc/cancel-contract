@@ -16,3 +16,12 @@ assertContract(contract);
 // @ts-expect-error successful result cannot be typed as violation
 const bad:'CONTRACT_VIOLATION'=p.status;
 void bad;
+
+import { createServer } from 'node:http';
+import { createUrlCancellationTester } from 'cancel-contract';
+import type { UrlCancellationTester, UrlCancellationVerification } from 'cancel-contract';
+const urlCheck:UrlCancellationTester=createUrlCancellationTester({start:({listen})=>listen(createServer())});
+const urlResult:Promise<UrlCancellationVerification>=urlCheck(base=>new URL('/search',base));
+void urlResult;
+// @ts-expect-error an arbitrary URL is not a valid owned target.
+createUrlCancellationTester({start:()=> 'http://localhost'});

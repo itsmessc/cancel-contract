@@ -26,3 +26,6 @@ export { createMultiCancellationTester } from './multi.js';
 export type { MultiCancellationOptions } from './multi.js';
 
 export type { HttpMethod, HttpPayload, HttpRequestOptions, UploadChunks } from './http/request.js';
+export { createUrlCancellationTester } from './url/tester.js';
+export type { UrlCancellationOptions, UrlStartContext, UrlRoute, UrlCancellationVerification, UrlCancellationTester } from './url/tester.js';
+export type { OwnedUrlTarget } from './url/owned-server.js';

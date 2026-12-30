@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { assertCancellation, createCancellationTester } from 'cancel-contract';
+import { assertCancellation, createCancellationTester, createUrlCancellationTester } from 'cancel-contract';
 
 function createApp(url,broken=false){
   return (_req,res)=>{
@@ -63,4 +63,10 @@ test('installed tester observes incomplete uploads, connected receives rest, can
     }});
   assert.equal(result.connected.status,'PASS');assert.equal(result.cancellation.status,'PASS');
   assert.deepEqual(bodies.map(chunks=>Buffer.concat(chunks).toString()),['beginend','begin']);
+});
+test('installed URL tester directly starts a fresh owned framework server',async()=>{
+  const check=createUrlCancellationTester({start:({upstreamUrl,listen})=>listen(http.createServer(createApp(upstreamUrl))),withinMs:300});
+  const result=await check(base=>new URL('/search',base));
+  assert.equal(result.connected.status,'PASS');
+  assert.equal(result.cancellation.status,'PASS');
 });
