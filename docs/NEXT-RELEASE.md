@@ -19,3 +19,7 @@ The published 0.1.0 package remains immutable. The next release branch expands r
 ## Local integration status
 
 All five milestones implemented within the documented scopes. 211 source + 8 genuine PostgreSQL + 25 clean packed-consumer tests = 244 passed. See VERIFICATION-0.2.0.md for the exact source, artifact, fallback readiness and audit evidence. Hosted 0.2.0 CI and public npm publication are distinct steps.
+
+## Final parity and independent provider fixes
+
+Completed secure HTTPS/HTTP2 complete SSE and held-upload barriers, multi-dependency phase parity and explicit guarded route subsets, one-transaction PostgreSQL rollback verification and OpenAI background response state testing (no paid calls). Final local integrated suite: 291/291. The release scope intentionally excludes unobservable remote computation or billing, arbitrary production targets and unsupported database-driver/topology combinations. No remaining known failure within the verified scope.
