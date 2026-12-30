@@ -12,7 +12,7 @@ const defaults: Omit<PostgresCancellationOptions,'path'> = {
 };
 const check = createPostgresCancellationTester(defaults);
 const first: Promise<PostgresCancellationVerification> = check('/db');
-const second: Promise<PostgresCancellationVerification> = assertPostgresCancellation({...defaults,path:'/db'});
+const second: Promise<PostgresCancellationVerification> = assertPostgresCancellation({...defaults,path:'/db',method:'POST',headers:{'content-type':'application/json'},body:'{}',expectedStatus:201});
 void first;
 void second;
 // @ts-expect-error app factory and real database factory required

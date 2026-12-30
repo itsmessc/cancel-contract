@@ -14,6 +14,10 @@ test('Postgres options fail closed before creating connections',async()=>{
     {...base,action:'server-deadline'},
     {...base,clientDeadlineMs:10},
     {...base,unexpected:true},
+    {...base,method:'POST',upload:{first:'a',rest:'b'}},
+    {...base,method:'GET',body:'not valid'},
+    {...base,method:'POST',headers:{connection:'close'}},
+    {...base,expectedStatus:500},
     {...base,get path(){throw new Error('getter executed');}},
   ]) await assert.rejects(assertPostgresCancellation(options),TypeError);
   assert.equal(called,0);

@@ -12,7 +12,7 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1' || pars
 const connection = { connectionString:url, connectionTimeoutMillis:2000, query_timeout:5000 };
 const terminalCode = error => error instanceof ContractAssertionError;
 
-function createScenario({cancel = true, release = true, duration = 1.3, action = 'disconnect', observerSamePool=false}={}) {
+function createScenario({cancel = true, release = true, duration = 1.3, action = 'disconnect', observerSamePool=false, request, statement}={}) {
   let factories = 0;
   const database = async () => {
     factories++;
@@ -31,7 +31,14 @@ function createScenario({cancel = true, release = true, duration = 1.3, action =
       throw error;
     }
   };
-  const app = (db, applicationCancel) => async(_req,res) => {
+  const app = (db, applicationCancel) => async(req,res) => {
+    if (request) {
+      const chunks=[];
+      for await (const chunk of req) chunks.push(chunk);
+      assert.equal(req.method,request.method);
+      assert.equal(req.headers['content-type'],request.headers['content-type']);
+      assert.deepEqual(Buffer.concat(chunks),Buffer.from(request.body));
+    }
     const lease=await db.connect();
     const abort = () => {
       if(cancel && !res.writableFinished) {
@@ -41,8 +48,8 @@ function createScenario({cancel = true, release = true, duration = 1.3, action =
     };
     res.once('close',abort);
     try {
-      await lease.query('SELECT pg_sleep($1)', [duration]);
-      if (!res.destroyed) res.writeHead(200).end('done');
+      await (statement ? lease.query(statement) : lease.query('SELECT pg_sleep($1)', [duration]));
+      if (!res.destroyed) res.writeHead(request?.expectedStatus??200).end('done');
     } catch {
       if (!res.destroyed) res.writeHead(500).end('query failed');
     } finally {
@@ -52,7 +59,7 @@ function createScenario({cancel = true, release = true, duration = 1.3, action =
     }
   };
   return {
-    options:{database,app,path:'/db-search',action,withinMs:600,controlWithinMs:2300,pollMs:15,setupTimeoutMs:6000,cleanupTimeoutMs:6000,
+    options:{database,app,path:'/db-search',action,withinMs:600,controlWithinMs:2300,pollMs:15,setupTimeoutMs:6000,cleanupTimeoutMs:6000,...request,
       ...(action==='client-deadline'?{clientDeadlineMs:40}:{})},
     count:()=>factories
   };
@@ -119,4 +126,21 @@ test('parallel route checks isolate SQL markers, connections and application can
   const results=await Promise.all([check(path),check('/second')]);
   assert.equal(scenario.count(),4);
   assert.ok(results.every(result=>result.cancellation.status==='PASS'&&result.connected.status==='PASS'));
+});
+
+test('a full POST JSON body and expected 201 control reach actual PostgreSQL cancellation', {timeout:20_000},async()=>{
+  const request={method:'POST',headers:{'content-type':'application/json'},body:Buffer.from('{"search":"test"}'),expectedStatus:201};
+  const result=await assertPostgresCancellation(createScenario({request}).options);
+  assert.equal(result.connected.transport.statusCode,201);
+  assert.equal(result.cancellation.status,'PASS');
+  assert.ok(result.cancellation.timeline.some(e=>e.kind==='signal'&&e.operation===1&&e.signal==='cancelled'&&e.phase==='observation'));
+});
+
+test('multiple SQL statements are rejected by the extended protocol, even without parameters', {timeout:20_000},async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({statement:'SELECT pg_sleep(1.3); SELECT 1'}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.notEqual(error.result.status,'PASS');
+    assert.equal(error.result.action,'connected');
+    return true;
+  });
 });

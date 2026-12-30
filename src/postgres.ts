@@ -7,6 +7,8 @@ import type { HttpContractResult } from './http/run.js';
 import { assertHttpContract } from './assert.js';
 import type { PassedResult } from './assert.js';
 import { dataFields, validatePath } from './http/config.js';
+import { normalizeRequestFields } from './http/request.js';
+import type { HttpRequestOptions } from './http/request.js';
 import { abortable, deferred } from './http/wait.js';
 
 /** Structural subset of pg's promise API. No driver is loaded by CancelContract. */
@@ -15,6 +17,9 @@ export interface PostgresQueryClient {
   query(text: string, values?: unknown[]): Promise<PostgresQueryResult>;
 }
 export interface PostgresPoolClient extends PostgresQueryClient {
+  query(text: string, values?: unknown[]): Promise<PostgresQueryResult>;
+  /** pg's extended mode rejects multiple SQL statements, including when no values are bound. */
+  query(config: {text: string; queryMode: 'extended'; values?: unknown[]}): Promise<PostgresQueryResult>;
   release(destroy?: boolean): void;
 }
 export interface PostgresPool {
@@ -40,12 +45,14 @@ export interface ObservedPostgresClient extends PostgresQueryClient {
 export interface ObservedPostgresPool {
   connect(): Promise<ObservedPostgresClient>;
 }
-export interface PostgresCancellationOptions<ApplicationContext = undefined> {
+export interface PostgresCancellationOptions<ApplicationContext = undefined> extends Omit<HttpRequestOptions,'upload'> {
   /** Fresh disposable database connections for each scenario; never use production. */
   database(signal: AbortSignal): PostgresTestDatabase<ApplicationContext> | Promise<PostgresTestDatabase<ApplicationContext>>;
   /** Actual application handler, wired to the single-query test pool. */
   app(pool: ObservedPostgresPool, context: ApplicationContext | undefined): HttpHandler | Promise<HttpHandler>;
   path?: string;
+  /** Connected control must return this successful status, default 200. */
+  expectedStatus?: number;
   withinMs?: number;
   controlWithinMs?: number;
   pollMs?: number;
@@ -60,7 +67,7 @@ export interface PostgresCancellationVerification {
 }
 
 export type PostgresCancellationTester = (path: string) => Promise<PostgresCancellationVerification>;
-const POSTGRES_DEFAULT_FIELDS = ['database','app','withinMs','controlWithinMs','pollMs','setupTimeoutMs','cleanupTimeoutMs','action','clientDeadlineMs'] as const;
+const POSTGRES_DEFAULT_FIELDS = ['database','app','withinMs','controlWithinMs','pollMs','setupTimeoutMs','cleanupTimeoutMs','action','clientDeadlineMs','method','headers','body','expectedStatus'] as const;
 const SIGNALS = ['started','cancelled','completed','failed','released'] as const;
 const IDENTITY_SQL = "SELECT pg_backend_pid() AS pid, extract(epoch from backend_start)::text AS backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()";
 const OBSERVE_SQL = "SELECT state, (left(query, length($3::text)) = $3::text) AS matching FROM pg_stat_activity WHERE pid = $1 AND extract(epoch from backend_start)::text = $2 AND datname = current_database()";
@@ -183,7 +190,7 @@ function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIden
           // Prefix uniquely identifies THIS statement, never merely any query on this PID.
           watcher = watch();
           try {
-            const result = await acquired.query(marker + text, values);
+            const result = await acquired.query({text: marker + text,queryMode:'extended',...(values===undefined?{}:{values})});
             terminal = 'completed';
             return result;
           } catch (error) {
@@ -230,6 +237,9 @@ function normalized<ApplicationContext>(input: unknown) {
   if (typeof o.database !== 'function' || typeof o.app !== 'function') throw new TypeError('Postgres database and app factories required');
   const path = o.path === undefined ? '/' : o.path;
   validatePath(path);
+  const request = normalizeRequestFields(o);
+  const status = o.expectedStatus;
+  if (status!==undefined && (typeof status!=='number'||!Number.isInteger(status)||status<200||status>299)) throw new TypeError('Invalid expected status');
   const withinMs = bound(o.withinMs,'cancellation window',1000);
   const controlWithinMs = bound(o.controlWithinMs,'control window',Math.max(5000,withinMs));
   const pollMs = bound(o.pollMs,'Postgres poll interval',15);
@@ -242,7 +252,7 @@ function normalized<ApplicationContext>(input: unknown) {
   const clientDeadlineMs = o.clientDeadlineMs === undefined ? undefined : bound(o.clientDeadlineMs,'client deadline',25);
   if (clientDeadlineMs !== undefined && clientDeadlineMs >= 1500) throw new TypeError('Client deadline must fit action bound');
   return Object.freeze({database:o.database as PostgresCancellationOptions<ApplicationContext>['database'],app:o.app as PostgresCancellationOptions<ApplicationContext>['app'],
-    path,withinMs,controlWithinMs,pollMs,setupTimeoutMs,cleanupTimeoutMs,action,clientDeadlineMs} as const);
+    path,withinMs,controlWithinMs,pollMs,setupTimeoutMs,cleanupTimeoutMs,action,clientDeadlineMs,request,status} as const);
 }
 
 /** Runs connected control and real HTTP cancellation, independently observing a genuine PostgreSQL statement. */
@@ -267,7 +277,7 @@ async function verifyPostgres<ApplicationContext>(o: ReturnType<typeof normalize
     let database: PostgresTestDatabase<ApplicationContext> | undefined;
     let monitor: ReturnType<typeof observe> | undefined;
     return assertHttpContract(contract,{
-      phase:'pre-headers',path:o.path,
+      phase:'pre-headers',path:o.path,...o.request,...(o.status===undefined?{}:{expectedStatus:o.status}),
       ...(!connected&&o.clientDeadlineMs!==undefined?{clientDeadlineMs:o.clientDeadlineMs}:{}),
       async prepare({scope,signal,probe}) {
         const fresh = await o.database(signal);
