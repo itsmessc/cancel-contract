@@ -16,3 +16,6 @@ The published 0.1.0 package remains immutable. The next release branch expands r
 - For provider billing, require a documented authoritative provider record. A universal billing guarantee is impossible.
 - No arbitrary production URL testing. Test-owned local apps and disposable fixtures, intentional operations only.
 - Keep existing route-only helper simple, all new transports and advanced providers opt-in. No monkeypatching or implicit paid network calls.
+## Local integration status
+
+All five milestones implemented within the documented scopes. 211 source + 8 genuine PostgreSQL + 25 clean packed-consumer tests = 244 passed. See VERIFICATION-0.2.0.md for the exact source, artifact, fallback readiness and audit evidence. Hosted 0.2.0 CI and public npm publication are distinct steps.
