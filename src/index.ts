@@ -29,3 +29,5 @@ export type { HttpMethod, HttpPayload, HttpRequestOptions, UploadChunks } from '
 export { createUrlCancellationTester } from './url/tester.js';
 export type { UrlCancellationOptions, UrlStartContext, UrlRoute, UrlCancellationVerification, UrlCancellationTester } from './url/tester.js';
 export type { OwnedUrlTarget } from './url/owned-server.js';
+export { runProtocolContract, assertProtocolContract, assertProtocolCancellation, createProtocolCancellationTester } from './protocols/run.js';
+export type { Protocol, ProtocolPhase, LocalTls, ProtocolTarget, ProtocolSetupContext, PreparedProtocolScenario, ProtocolScenarioOptions, ProtocolFixtureOptions, ProtocolFixtureVerification, ProtocolCancellationTester } from './protocols/run.js';

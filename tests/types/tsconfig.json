@@ -4,5 +4,5 @@
     "rootDir": "../..",
     "noEmit": true
   },
-  "include": ["core.ts", "http.ts", "assert.ts"]
+  "include": ["core.ts", "http.ts", "assert.ts", "protocols.ts"]
 }

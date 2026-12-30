@@ -1,0 +1,178 @@
+# Optional protocol cancellation testing
+
+CancelContract's advanced `runProtocolContract(contract, options)` and
+`assertProtocolContract(contract, options)` support real local HTTPS, HTTP/2
+and WebSocket traffic without requiring an external service. These are explicit
+advanced tests with an **independently observed downstream operation**. They
+do not automatically establish whether an arbitrary application, remote AI
+provider, database or billing system stopped working.
+
+All listeners bind only to an ephemeral `127.0.0.1` port. The target must
+be created by that individual test scope. The harness rejects arbitrary URLs,
+foreign targets and absolute/nonlocal paths. Setup, action, observation and
+cleanup remain bounded by the declared contract. Responses and messages are not
+included in reports. The harness automatically appends its own protocol client
+operation as the last operation. You cannot emit signals on that operation.
+The report retains the same schema v1 and phase/timeline semantics.
+
+## Quickstart with a real application
+
+Configure your existing upstream-aware protocol handler once and test multiple
+routes. The convenience helper creates an independent synthetic upstream,
+performs a mandatory connected control and then cancellation, and owns the
+protocol listener and fixture cleanup.
+
+~~~js
+import { createProtocolCancellationTester } from 'cancel-contract';
+import { createHttp2Handler } from './your-app.js';
+
+const check = createProtocolCancellationTester({
+  protocol: 'http2',
+  app: (url, { listenHttp2 }) => listenHttp2(createHttp2Handler(url)),
+});
+await check('/search');
+~~~
+
+Replace the factory with `app: (url, { listenHttps }) => listenHttps(createApp(url), testTls)`
+for HTTPS, or `listenWebSocket` with an upgrade handler for WebSockets.
+The helper accepts the advanced phase/client-deadline/message/disconnect
+options, `withinMs` (default 500), `controlWithinMs` (default at least 1000),
+and a custom `upstreamResponse: {body,contentType}` for pre-headers fixtures
+(default JSON {"ok":true}). `assertProtocolCancellation({...options,path})`
+runs a single path. Return value: `{connected,cancellation}`, each verified
+before returning. The same app factory is called afresh for each control.
+
+The following advanced example is useful when you need explicit policies,
+different independent probes, or direct control of completion.
+
+## Common usage
+
+```js
+import { defineContract, assertProtocolContract, stalledUpstream } from 'cancel-contract';
+import { request } from 'node:http';
+
+const contract = defineContract({
+  action: 'disconnect',
+  withinMs: 500,
+  barriers: ['work'],
+  operations: [{
+    id: 'work',
+    policy: 'should-cancel',
+    capabilities: ['started', 'cancelled', 'completed', 'released', 'failed'],
+    required: ['released'],
+  }],
+});
+
+await assertProtocolContract(contract, {
+  protocol: 'http2',
+  phase: 'pre-headers',
+  async prepare(ctx) {
+    const upstream = await stalledUpstream(ctx.http, ctx.probe('work'));
+    const target = await ctx.listenHttp2(stream => {
+      const outgoing = request(upstream.target.url, { agent: false }, response => {
+        response.on('error', () => {});
+        response.on('data', data => stream.write(data));
+        response.on('end', () => stream.end());
+      });
+      outgoing.on('error', () => {});
+      // Remove this line to prove the same test catches a real regression.
+      stream.once('close', () => outgoing.destroy());
+      outgoing.end();
+    });
+    return {
+      target,
+      waitForStarted: signal => upstream.waitForStarted(signal),
+    };
+  },
+});
+```
+
+For a connected control, create a contract with `action:'connected'` and
+`policy:'should-complete'`; return a `complete()` callback which releases
+the fixture (`upstream.release()`) or completes your actual application
+work. The corresponding protocol client must also complete. The helper rejects
+unsupported server-deadline assertions; `client-deadline` delays triggering
+until the declared `clientDeadlineMs` after genuine start.
+
+## HTTPS
+
+Use `protocol:'https'`, phases `pre-headers` or `stream`, and
+`ctx.listenHttps((req,res)=>{...}, { key,cert,ca })` with a disposable PEM
+identity. The certificate must be trusted by the CA and include
+`127.0.0.1` in its IP SAN. Never use production keys. The harness uses an
+actual TLS handshake and enforces certificate and host verification; it does
+not change global TLS settings. It opens one connection, requests a GET path,
+and deliberately destroys only that request/socket when cancelling.
+A completed control requires HTTP 200 and a completed response.
+
+## HTTP/2
+
+Use `protocol:'http2'` and `ctx.listenHttp2((stream,headers)=>{...})`.
+Cleartext loopback h2c is the default; pass test TLS material as its second
+argument for secure HTTP/2 with CA/IP verification. Use phase `stream` to
+wait until the client receives an actual response chunk. Cancellation sends
+`RST_STREAM(NGHTTP2_CANCEL)` on the one request stream; the HTTP/2 client
+requires that reset code and a still-open session to classify cancellation.
+The session is destroyed separately at cleanup. This verifies stream
+cancellation, not multi-stream multiplexing, GOAWAY, cross-origin or a
+production load balancer. A connected control requires a complete 200 response.
+
+## WebSocket
+
+Use `protocol:'websocket'`, phases `open` or `message`. For example, use
+your existing `ws` test dependency in `noServer` mode:
+
+```js
+import { WebSocketServer } from 'ws';
+
+// Within prepare(ctx):
+const server = new WebSocketServer({ noServer: true });
+const target = await ctx.listenWebSocket((req, socket, head) => {
+  server.handleUpgrade(req, socket, head, connection => {
+    connection.on('error', () => {});
+    // Start actual downstream work, and stop it on actual connection close.
+    connection.once('close', () => abortOutgoingWork());
+  });
+});
+```
+
+The default client uses the built-in Node WebSocket API to send a **clean
+close handshake with application code 4001**. The real close event must
+report a clean close with that code, not merely a requested close.
+For a normal connected control, have the app complete and close with code
+1000. Optionally specify `webSocketMessage:'...'` (max 64 KiB) for the
+first client message, or phase `message` to wait for a server message.
+
+For **abrupt TCP termination**, opt in:
+
+```js
+const options = {
+  protocol: 'websocket',
+  phase: 'open',
+  webSocketDisconnect: 'terminate',
+  async prepare(ctx) { /* create real downstream probe and upgrade handler */ },
+};
+```
+
+Install `ws` in your own project for this opt-in (`npm install -D ws`);
+CancelContract loads it lazily and does not add a runtime dependency.
+It uses `ws.terminate()` and requires actual abnormal close code 1006.
+The tested development version is ws 8.23.4. The default client needs no
+additional package. The test suite uses the public `ws` upgrade interface
+to exercise real WebSocket handshake/message/close behavior. Scope-owned raw
+server sockets are closed at cleanup. If your WebSocket implementation
+owns other resources, provide `cleanup(signal)` to release those too.
+Only unencrypted ws:// and a single controlled connection are supported.
+
+## Limits
+
+These protocol runners expose independent probes, not proof of invisible
+work behind a transport. An unobserved upstream barrier cannot pass, and
+a broken upstream that remains live until cleanup is classified as a contract
+violation. Test application code must be trusted and use bounded fixture
+payloads. The optional ws client caps its incoming messages; the native
+WebSocket API does not expose such a cap. Use disposable local fixtures only,
+not untrusted production traffic. HTTP protocol requests currently use GET;
+WebSocket application message handling is explicit. These runners do not
+implement HTTP server deadlines, WSS, remote URLs, proxy/retry behavior, or
+provider-side billing evidence.
