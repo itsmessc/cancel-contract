@@ -20,3 +20,13 @@ const forged: ProtocolTarget = {url:'http://127.0.0.1:8080'};
 void forged;
 // @ts-expect-error only declared supported protocols accepted
 void runProtocolContract(contract,{...options,protocol:'ftp'});
+const sse: ProtocolScenarioOptions={...options,phase:'sse'};
+const upload: ProtocolScenarioOptions={
+  protocol:'https',phase:'upload',method:'POST',upload:{first:new Uint8Array([1]),rest:'two'},
+  async prepare(ctx){
+    const fixture=await stalledUpstream(ctx.http,ctx.probe('work'),'upload');
+    const target=await ctx.listenHttps((_req,res)=>{res.end();},{key:'test',cert:'test',ca:'test'});
+    return {target,waitForStarted:signal=>fixture.waitForStarted(signal),waitForUpload:signal=>fixture.waitForUpload(signal)};
+  },
+};
+void sse;void upload;

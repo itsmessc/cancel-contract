@@ -17,9 +17,10 @@ import type { FixtureResponse } from '../fixtures/stalled.js';
 import { abortable, deferred } from '../http/wait.js';
 import { normalizeRequestFields, byteLength } from '../http/request.js';
 import type { HttpRequestOptions } from '../http/request.js';
+import { FirstSseEvent } from '../http/sse.js';
 
 export type Protocol = 'https' | 'http2' | 'websocket';
-export type ProtocolPhase = 'pre-headers' | 'stream' | 'open' | 'message';
+export type ProtocolPhase = 'pre-headers' | 'stream' | 'sse' | 'upload' | 'open' | 'message';
 export interface LocalTls {
   /** Test-only PEM key/cert and trusted CA. Hostname/IP verification is enforced. */
   readonly key: string | Buffer;
@@ -44,9 +45,11 @@ export interface ProtocolSetupContext {
 export interface PreparedProtocolScenario {
   readonly target: ProtocolTarget;
   waitForStarted(signal: AbortSignal): Promise<void>;
+  /** Upload only: independently observe that actual partial body bytes arrived and work remains active. */
+  waitForUpload?(signal: AbortSignal): Promise<void>;
   complete?(): void | Promise<void>;
 }
-export interface ProtocolScenarioOptions extends Omit<HttpRequestOptions,'upload'> {
+export interface ProtocolScenarioOptions extends HttpRequestOptions {
   readonly protocol: Protocol;
   readonly phase?: ProtocolPhase;
   readonly path?: string;
@@ -66,9 +69,11 @@ function protocolExpectedStatus(value:unknown,protocol:Protocol):number {
   if(protocol==='websocket'||typeof value!=='number'||!Number.isInteger(value)||value<200||value>299)throw new TypeError('Invalid expected HTTP status');
   return value;
 }
-function protocolRequest(fields:Record<string,unknown>, protocol:Protocol):HttpRequestOptions {
-  if(protocol==='websocket'&&(fields.method!==undefined||fields.headers!==undefined||fields.body!==undefined))throw new TypeError('HTTP request options do not apply to WebSocket');
-  return normalizeRequestFields(fields);
+function protocolRequest(fields:Record<string,unknown>, protocol:Protocol, phase:unknown):HttpRequestOptions {
+  if(protocol==='websocket'&&(fields.method!==undefined||fields.headers!==undefined||fields.body!==undefined||fields.upload!==undefined))throw new TypeError('HTTP request options do not apply to WebSocket');
+  const request=normalizeRequestFields(fields);
+  if((phase==='upload')!==(request.upload!==undefined))throw new TypeError('Upload phase requires held upload chunks');
+  return request;
 }
 const CLIENT_ID = 'protocolClient';
 const LIMIT = 128;
@@ -96,9 +101,10 @@ function tlsOptions(input: unknown): {key: Buffer; cert: Buffer; ca: Buffer} {
   return {key:bytes(t.key),cert:bytes(t.cert),ca:bytes(t.ca)};
 }
 function prepared(input: unknown): PreparedProtocolScenario {
-  const p=object(input,['target','waitForStarted','complete'],'prepared protocol scenario');
-  if (!p.target || typeof p.target!=='object' || typeof p.waitForStarted!=='function' || (p.complete!==undefined&&typeof p.complete!=='function')) throw new TypeError('Invalid prepared protocol scenario');
+  const p=object(input,['target','waitForStarted','waitForUpload','complete'],'prepared protocol scenario');
+  if (!p.target || typeof p.target!=='object' || typeof p.waitForStarted!=='function' || (p.complete!==undefined&&typeof p.complete!=='function') || (p.waitForUpload!==undefined&&typeof p.waitForUpload!=='function')) throw new TypeError('Invalid prepared protocol scenario');
   return Object.freeze({target:p.target as ProtocolTarget,waitForStarted:p.waitForStarted as PreparedProtocolScenario['waitForStarted'],
+    ...(p.waitForUpload===undefined?{}:{waitForUpload:p.waitForUpload as NonNullable<PreparedProtocolScenario['waitForUpload']>}),
     ...(p.complete===undefined?{}:{complete:p.complete as NonNullable<PreparedProtocolScenario['complete']>})});
 }
 
@@ -193,12 +199,15 @@ class OwnedScope {
 class Evidence {
   readonly connected=deferred<boolean>();
   readonly first=deferred<boolean>();
+  readonly firstEvent=deferred<boolean>();
   readonly terminal=deferred<Outcome>();
   readonly released=deferred<void>();
   started=false;
   ended: Outcome|undefined;
   sawHeaders=false;
   sawFirst=false;
+  statusCode:number|undefined;
+  #sse:FirstSseEvent|undefined;
   intentional=false;
   #isReleased=false;
   readonly #probe: Probe;
@@ -207,12 +216,25 @@ class Evidence {
   emit(signal: Signal): void{try{this.#probe.emit(signal);}catch{this.#fault();}}
   start():void{if(!this.started&&!this.ended){this.started=true;this.emit('started');this.connected.resolve(true);}}
   data():void{if(!this.sawFirst){this.sawFirst=true;this.first.resolve(true);}}
-  settle(outcome: Outcome):void{if(!this.ended){this.ended=outcome;this.emit(outcome);this.terminal.resolve(outcome);this.connected.resolve(false);this.first.resolve(false);}}
+  headers(status:number|undefined, contentType:unknown):void {
+    this.sawHeaders=true;this.statusCode=status;
+    if(typeof contentType==='string'&&/^text\/event-stream(?:\s*;|$)/i.test(contentType.trim()))this.#sse=new FirstSseEvent();
+    else this.firstEvent.resolve(false);
+  }
+  httpData(chunk:Buffer|string):void {
+    this.data();
+    if(this.#sse?.push(chunk))this.firstEvent.resolve(true);
+    else if(this.#sse?.exhausted)this.firstEvent.resolve(false);
+  }
+  get sawSseEvent():boolean{return this.#sse?.seen===true;}
+  settle(outcome: Outcome):void{if(!this.ended){this.ended=outcome;this.emit(outcome);this.terminal.resolve(outcome);this.connected.resolve(false);this.first.resolve(false);this.firstEvent.resolve(false);}}
   release():void{if(!this.#isReleased){this.#isReleased=true;if(!this.ended)this.settle('failed');this.emit('released');this.released.resolve(undefined);}}
 }
 interface Client {
   readonly evidence: Evidence;
   abort(): boolean;
+  readonly uploadPending?: boolean;
+  finishUpload?(): boolean;
   cleanup(): Promise<void>;
 }
 function httpsClient(url:string,path:string,ca:Buffer|undefined,request:HttpRequestOptions,expectedStatus:number,probe:Probe,fault:()=>void):Client {
@@ -221,12 +243,14 @@ function httpsClient(url:string,path:string,ca:Buffer|undefined,request:HttpRequ
   let socket: Socket|undefined;
   let res: IncomingMessage|undefined;
   let requestClosed=false,socketClosed=true,responseClosed=true,failed=false;
+  let uploadRest=request.upload?.rest;
   const release=()=>{if(requestClosed&&socketClosed&&responseClosed)state.release();};
   const headers:Record<string,string>={...request.headers,Connection:'close'};
-  if(request.body!==undefined)headers['Content-Length']=String(byteLength(request.body));
+  if(request.upload)headers['Content-Length']=String(byteLength(request.upload.first)+byteLength(request.upload.rest));
+  else if(request.body!==undefined)headers['Content-Length']=String(byteLength(request.body));
   const req=requestHttps(new URL(path,url),{method:request.method??'GET',agent:false,headers,ca,rejectUnauthorized:true,minVersion:'TLSv1.2'},response=>{
-    res=response;responseClosed=false;state.sawHeaders=true;
-    response.on('data',()=>state.data());
+    res=response;responseClosed=false;state.headers(response.statusCode,response.headers['content-type']);
+    response.on('data',(chunk:Buffer|string)=>state.httpData(chunk));
     response.once('end',()=>state.settle(response.complete&&response.statusCode===expectedStatus?'completed':'failed'));
     response.on('error',()=>{});
     response.once('close',()=>{responseClosed=true;if(!state.ended)state.settle(state.intentional&&!response.complete&&response.statusCode===expectedStatus&&!failed?'cancelled':'failed');release();});
@@ -238,25 +262,33 @@ function httpsClient(url:string,path:string,ca:Buffer|undefined,request:HttpRequ
   });
   req.on('error',()=>{if(!state.intentional)failed=true;});
   req.once('close',()=>{requestClosed=true;if(!res&&!state.ended)state.settle(state.intentional&&state.started&&!failed?'cancelled':'failed');release();});
-  req.end(request.body);
-  const destroy=()=>{res?.destroy();req.destroy();socket?.destroy();};
-  return {evidence:state,abort(){if(!state.started||state.ended||state.intentional)return false;state.intentional=true;destroy();return true;},async cleanup(){destroy();await state.released.promise;}};
+  if(request.upload)req.write(request.upload.first);else req.end(request.body);
+  const destroy=()=>{uploadRest=undefined;res?.destroy();req.destroy();socket?.destroy();};
+  return {evidence:state,get uploadPending(){return uploadRest!==undefined&&!state.ended&&!requestClosed&&!req.writableEnded;},
+    finishUpload(){if(uploadRest===undefined||state.ended||requestClosed||req.writableEnded)return false;const rest=uploadRest;uploadRest=undefined;req.end(rest);return true;},
+    abort(){if(!state.started||state.ended||state.intentional)return false;state.intentional=true;destroy();return true;},async cleanup(){destroy();await state.released.promise;}};
 }
 function http2Client(url:string,path:string,ca:Buffer|undefined,request:HttpRequestOptions,expectedStatus:number,probe:Probe,fault:()=>void):Client {
   const state=new Evidence(probe,fault);
   const session=connectH2(url,ca?{ca,rejectUnauthorized:true,minVersion:'TLSv1.2'}:{});
   const sessionClosed=deferred<void>();
   let sessionFailed=false,status=0,sawEnd=false;
+  let uploadRest=request.upload?.rest;
   session.on('error',()=>{sessionFailed=true;});
   session.once('close',()=>{sessionClosed.resolve(undefined);});
   let stream;
   const headers:Record<string,string>={...request.headers,':method':request.method??'GET',':path':path};
+  // HTTP/2 DATA frames provide their own length. Node's close() closes the
+  // writable side immediately before emitting RST_STREAM. Declaring a full
+  // Content-Length for a deliberately truncated upload can make a peer
+  // classify that END_STREAM as PROTOCOL_ERROR instead of CANCEL.
+  // Omit Content-Length for the staged case; finishUpload still sends the rest.
   if(request.body!==undefined)headers['content-length']=String(byteLength(request.body));
   try{stream=session.request(headers,{endStream:false});}catch(error){session.destroy();throw error;}
   const started=()=>{if(!session.connecting&&!stream.pending&&!sessionFailed)state.start();};
   session.on('connect',started);stream.on('ready',started);
-  stream.on('response',h=>{state.sawHeaders=true;status=Number(h[':status']);});
-  stream.on('data',()=>state.data());
+  stream.on('response',h=>{status=Number(h[':status']);state.headers(status,h['content-type']);});
+  stream.on('data',(chunk:Buffer|string)=>state.httpData(chunk));
   stream.on('error',()=>{}); // closure/reset code, not error text, is evidence
   stream.once('end',()=>{sawEnd=true;});
   stream.once('close',()=>{
@@ -265,8 +297,10 @@ function http2Client(url:string,path:string,ca:Buffer|undefined,request:HttpRequ
       !state.intentional&&sawEnd&&code===h2.NGHTTP2_NO_ERROR&&status===expectedStatus&&!sessionFailed?'completed':'failed');
     state.release();
   });
-  stream.end(request.body);
-  return {evidence:state,abort(){if(!state.started||state.ended||state.intentional||stream.closed||session.destroyed)return false;state.intentional=true;stream.close(h2.NGHTTP2_CANCEL);return true;},async cleanup(){if(!stream.closed)stream.destroy();session.destroy();await Promise.all([state.released.promise,sessionClosed.promise]);}};
+  if(request.upload)stream.write(request.upload.first);else stream.end(request.body);
+  return {evidence:state,get uploadPending(){return uploadRest!==undefined&&!state.ended&&!stream.closed&&!stream.writableEnded;},
+    finishUpload(){if(uploadRest===undefined||state.ended||stream.closed||stream.writableEnded)return false;const rest=uploadRest;uploadRest=undefined;stream.end(rest);return true;},
+    abort(){if(!state.started||state.ended||state.intentional||stream.closed||session.destroyed)return false;state.intentional=true;uploadRest=undefined;stream.close(h2.NGHTTP2_CANCEL);return true;},async cleanup(){uploadRest=undefined;if(!stream.closed)stream.destroy();session.destroy();await Promise.all([state.released.promise,sessionClosed.promise]);}};
 }
 const WS_CANCEL=4001;
 interface OptionalWs {
@@ -325,13 +359,13 @@ function websocketClient(url:string,path:string,initial:string|undefined,probe:P
 export async function runProtocolContract(contract: Contract, input: ProtocolScenarioOptions): Promise<ContractResult> {
   requireContract(contract);
   if(contract.action==='server-deadline')throw new TypeError('Protocol harness supports disconnect, client-deadline and connected only');
-  const o=object(input,['protocol','phase','path','clientDeadlineMs','webSocketMessage','webSocketDisconnect','prepare','cleanup','method','headers','body','expectedStatus'],'protocol options');
+  const o=object(input,['protocol','phase','path','clientDeadlineMs','webSocketMessage','webSocketDisconnect','prepare','cleanup','method','headers','body','upload','expectedStatus'],'protocol options');
   const protocol=o.protocol;
   if(protocol!=='https'&&protocol!=='http2'&&protocol!=='websocket')throw new TypeError('Unsupported protocol');
   const phase=o.phase===undefined?(protocol==='websocket'?'open':'pre-headers'):o.phase;
-  if(!(protocol==='websocket'?['open','message']:['pre-headers','stream']).includes(phase as string))throw new TypeError('Invalid protocol phase');
+  if(!(protocol==='websocket'?['open','message']:['pre-headers','stream','sse','upload']).includes(phase as string))throw new TypeError('Invalid protocol phase');
   const path=localPath(o.path===undefined?'/':o.path);
-  const request=protocolRequest(o,protocol);
+  const request=protocolRequest(o,protocol,phase);
   const expectedStatus=protocolExpectedStatus(o.expectedStatus,protocol);
   const deadline=o.clientDeadlineMs===undefined?25:o.clientDeadlineMs;
   if(typeof deadline!=='number'||!Number.isInteger(deadline)||deadline<1||deadline>=contract.actionTimeoutMs&&contract.action==='client-deadline'||(o.clientDeadlineMs!==undefined&&contract.action!=='client-deadline'))throw new TypeError('Invalid protocol deadline');
@@ -352,7 +386,9 @@ export async function runProtocolContract(contract: Contract, input: ProtocolSce
   let scenario: PreparedProtocolScenario|undefined;
   const checkPhase=()=>{
     const e=client?.evidence;
-    if(!e||!e.started||e.ended||(phase==='pre-headers'&&e.sawHeaders)||((phase==='stream'||phase==='message')&&!e.sawFirst))throw new InvalidScenarioError('Protocol trigger phase not observed');
+    if(!e||!e.started||e.ended||((phase==='pre-headers'||phase==='upload')&&e.sawHeaders)||
+      (phase==='upload'&&!client!.uploadPending)||((phase==='stream'||phase==='message')&&!e.sawFirst)||(phase==='sse'&&!e.sawSseEvent))throw new InvalidScenarioError('Protocol trigger phase not observed');
+    if((phase==='sse'||phase==='stream')&&e.statusCode!==expectedStatus)throw new InvalidScenarioError('Unexpected streaming response');
   };
   return runContract(combined,{
     async setup(ctx){
@@ -363,23 +399,39 @@ export async function runProtocolContract(contract: Contract, input: ProtocolSce
       })));
       if(ctx.signal.aborted)throw new Error('Setup aborted');
       if(contract.action==='connected'&&!scenario.complete)throw new TypeError('Connected completion hook required');
+      if(phase==='upload'&&!scenario.waitForUpload)throw new TypeError('Independent partial upload observer required');
       const target=scope.verifyTarget(scenario.target);
       const probe=ctx.probe(CLIENT_ID),fault=()=>scope.fault();
       client=protocol==='https'?httpsClient(target.url,path,target.ca,request,expectedStatus,probe,fault):
         protocol==='http2'?http2Client(target.url,path,target.ca,request,expectedStatus,probe,fault):(wsMode==='terminate'||target.ca)?await optionalWebsocketClient(target.url,path,initial as string|undefined,target.ca,wsMode,probe,fault,ctx.signal):websocketClient(target.url,path,initial as string|undefined,probe,fault);
       const e=client.evidence;
-      const ready=(async()=>{if(!await abortable(e.connected.promise,ctx.signal))throw new Error('Protocol connection failed');
-        await scenario!.waitForStarted(ctx.signal);
-        if((phase==='stream'||phase==='message')&&!await abortable(e.first.promise,ctx.signal))throw new InvalidScenarioError('Protocol data missing');
-      })();
-      const early=e.terminal.promise.then(outcome=>{if(outcome==='failed')throw new Error('Protocol failed before trigger');throw new InvalidScenarioError('Protocol ended before trigger');});
-      await abortable(Promise.race([ready,early]),ctx.signal);checkPhase();
+      const waiter=new AbortController();
+      const limited=phase==='sse'||phase==='upload';
+      const signal=limited?AbortSignal.any([ctx.signal,waiter.signal]):ctx.signal;
+      let expired=false;
+      // Leave existing WS and pre-headers/stream setup timing unchanged.
+      const timer=limited?setTimeout(()=>{expired=true;waiter.abort();},Math.max(1,Math.floor(contract.setupTimeoutMs/2))):undefined;
+      try{
+        const ready=(async()=>{if(!await abortable(e.connected.promise,signal))throw new Error('Protocol connection failed');
+          await scenario!.waitForStarted(signal);
+          if(phase==='upload')await scenario!.waitForUpload!(signal);
+          if(phase==='sse'&&!await abortable(e.firstEvent.promise,signal))throw new InvalidScenarioError('SSE ended before complete event');
+          if((phase==='stream'||phase==='message')&&!await abortable(e.first.promise,signal))throw new InvalidScenarioError('Protocol data missing');
+        })();
+        const early=e.terminal.promise.then(outcome=>{if(outcome==='failed')throw new Error('Protocol failed before trigger');throw new InvalidScenarioError('Protocol ended before trigger');});
+        await abortable(Promise.race([ready,early]),signal);checkPhase();
+      }catch(error){if(expired)throw new InvalidScenarioError('Protocol start barrier timeout');throw error;}
+      finally{if(timer!==undefined)clearTimeout(timer);if(limited)waiter.abort();}
     },
     async action(ctx){
       if(contract.action==='client-deadline')await delay(deadline,undefined,{signal:ctx.signal});
+      if(phase==='upload')await scenario!.waitForUpload!(ctx.signal);
       checkPhase();
       if(!ctx.markAction(contract.action))throw new Error('Action rejected');
-      if(contract.action==='connected')await scenario!.complete!();
+      if(contract.action==='connected'){
+        if(phase==='upload'&&!client!.finishUpload?.())throw new InvalidScenarioError('Upload did not remain pending');
+        await scenario!.complete!();
+      }
       else if(!client!.abort())throw new InvalidScenarioError('Protocol action could not be triggered');
     },
     async cleanup(ctx){
@@ -411,11 +463,11 @@ export interface ProtocolFixtureVerification {
 export type ProtocolCancellationTester = (path?: string)=>Promise<ProtocolFixtureVerification>;
 /** Configure a real protocol app once; each path executes a normal and cancellation control. */
 export function createProtocolCancellationTester(input: ProtocolFixtureOptions): ProtocolCancellationTester {
-  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','method','headers','body','expectedStatus'],'protocol fixture options');
+  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','method','headers','body','upload','expectedStatus'],'protocol fixture options');
   const protocol=o.protocol;
   if(protocol!=='https'&&protocol!=='http2'&&protocol!=='websocket')throw new TypeError('Unsupported protocol');
   const phase=o.phase===undefined?(protocol==='websocket'?'open':'pre-headers'):o.phase;
-  if(!(protocol==='websocket'?['open','message']:['pre-headers','stream']).includes(phase as string))throw new TypeError('Invalid protocol phase');
+  if(!(protocol==='websocket'?['open','message']:['pre-headers','stream','sse','upload']).includes(phase as string))throw new TypeError('Invalid protocol phase');
   const action=o.action===undefined?'disconnect':o.action;
   if(action!=='disconnect'&&action!=='client-deadline')throw new TypeError('Invalid fixture action');
   if(typeof o.app!=='function'||(o.cleanup!==undefined&&typeof o.cleanup!=='function'))throw new TypeError('Invalid fixture callback');
@@ -427,10 +479,10 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
   if(wsMode!==undefined&&(protocol!=='websocket'||(wsMode!=='close'&&wsMode!=='terminate')))throw new TypeError('Invalid WebSocket disconnect mode');
   const initial=o.webSocketMessage;
   if(initial!==undefined&&(protocol!=='websocket'||typeof initial!=='string'||Buffer.byteLength(initial)>65536))throw new TypeError('Invalid WebSocket message');
-  const upstreamPhase=phase==='stream'||phase==='message'?'stream':'pre-headers';
-  if(upstreamPhase==='stream'&&o.upstreamResponse!==undefined)throw new TypeError('Custom response requires pre-headers fixture');
-  const response=upstreamPhase==='pre-headers'?normalizeFixtureResponse(o.upstreamResponse===undefined?{body:'{"ok":true}',contentType:'application/json'}:o.upstreamResponse):undefined;
-  const request=protocolRequest(o,protocol);
+  const upstreamPhase=phase==='stream'||phase==='message'?'stream':phase==='sse'?'sse':phase==='upload'?'upload':'pre-headers';
+  if((upstreamPhase==='stream'||upstreamPhase==='sse')&&o.upstreamResponse!==undefined)throw new TypeError('Custom response requires pre-headers or upload fixture');
+  const response=upstreamPhase==='pre-headers'||upstreamPhase==='upload'?normalizeFixtureResponse(o.upstreamResponse===undefined?{body:'{"ok":true}',contentType:'application/json'}:o.upstreamResponse):undefined;
+  const request=protocolRequest(o,protocol,phase);
   const expectedStatus=protocolExpectedStatus(o.expectedStatus,protocol);
   const app=o.app as ProtocolFixtureOptions['app'];
   const cleanup=o.cleanup as ProtocolFixtureOptions['cleanup'];
@@ -449,7 +501,7 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
       async prepare(ctx){
         const upstream=await stalledUpstream(ctx.http,ctx.probe('upstream'),upstreamPhase,response);
         const target=await app(upstream.target.url,Object.freeze({listenHttps:ctx.listenHttps,listenHttp2:ctx.listenHttp2,listenWebSocket:ctx.listenWebSocket}));
-        return {target,waitForStarted:signal=>upstream.waitForStarted(signal),complete:()=>{if(!upstream.release())throw new Error('Fixture did not release');}};
+        return {target,waitForStarted:signal=>upstream.waitForStarted(signal),...(upstreamPhase==='upload'?{waitForUpload:(signal:AbortSignal)=>upstream.waitForUpload(signal)}:{}),complete:()=>{if(!upstream.release())throw new Error('Fixture did not release');}};
       },
     });
   };
@@ -461,7 +513,7 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
   };
 }
 export async function assertProtocolCancellation(input: ProtocolFixtureOptions & {readonly path?:string}):Promise<ProtocolFixtureVerification> {
-  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','path','method','headers','body','expectedStatus'],'protocol fixture assertion');
+  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','path','method','headers','body','upload','expectedStatus'],'protocol fixture assertion');
   const {path,...rest}=o;
   return createProtocolCancellationTester(rest as unknown as ProtocolFixtureOptions)(localPath(path===undefined?'/':path));
 }

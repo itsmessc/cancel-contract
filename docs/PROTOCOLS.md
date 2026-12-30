@@ -170,6 +170,66 @@ test CA. Both clean close and abrupt termination are verified; the optional
 client rejects redirects, enforces payload size and does not change global
 TLS settings.
 
+## SSE and staged partial uploads (HTTPS and HTTP/2)
+
+Use `phase:'sse'` to wait for a **complete data-bearing SSE event** at the
+incoming protocol client. The actual response must have
+`Content-Type: text/event-stream` (optional parameters accepted). The same
+bounded SSE parser used by HTTP/1.1 recognizes blank-line event termination
+across chunks and CR/LF boundaries. A heartbeat comment, split/incomplete
+data event, incorrect MIME type or unexpected response status is not
+evidence. The independent downstream start must also be observed before the
+client disconnects; missing evidence fails closed.
+
+```js
+const check = createProtocolCancellationTester({
+  protocol: 'https',
+  phase: 'sse',
+  app: (url, { listenHttps }) => listenHttps(createStreamingApp(url), testTls),
+});
+await check('/events');
+```
+
+For staged partial-upload cancellation, use `phase:'upload'` with one of
+POST/PUT/PATCH/DELETE and two nonempty chunks:
+
+```js
+const check = createProtocolCancellationTester({
+  protocol: 'http2',
+  phase: 'upload',
+  method: 'POST',
+  upload: { first: 'first', rest: 'rest' },
+  app: (url, { listenHttp2 }) => listenHttp2(createUploadHandler(url), testTls),
+});
+await check('/upload');
+```
+
+Omit the TLS argument for h2c. Total upload bytes are capped at 64 KiB;
+body and upload options cannot be combined. The client sends only the first
+chunk during setup and waits for actual independent partial-work evidence.
+The normal connected run sends the withheld remainder before invoking the
+completion hook. Cancellation instead drops the remainder and closes the
+HTTPS request/socket or sends HTTP/2 stream CANCEL (leaving the session open
+until cleanup). The real app must stream partial bytes to its downstream
+operation and propagate cancellation. An app waiting until the entire body
+arrives cannot establish the partial-upload barrier.
+
+HTTPS frames the upload with the full Content-Length; HTTP/2 intentionally
+does not advertise Content-Length for a staged body. HTTP/2 provides its
+own DATA/END_STREAM framing, and a full declared length on a deliberately
+truncated stream can lead to a peer PROTOCOL_ERROR rather than the intended
+RST_STREAM(CANCEL). Fully buffered, non-staged bodies still send their
+calculated Content-Length. Never use staged mode to model a malformed-length
+HTTP/2 request.
+
+For the advanced runner `runProtocolContract` or `assertProtocolContract`,
+`prepare` must return `waitForUpload(signal)` in upload mode, in addition to
+the real dependency-start observer. The hook must independently observe
+that partial bytes arrived and the operation remains incomplete; a
+resolved Promise without real evidence is not a valid observer.
+The helper supplies this hook from its upload fixture (`upstream.waitForUpload`).
+A second check at action time prevents cancellation of no-longer-partial work.
+
 ## Limits
 
 These protocol runners expose independent probes, not proof of invisible
@@ -180,8 +240,8 @@ payloads. The optional ws client caps its incoming messages; the native
 WebSocket API does not expose such a cap. Use disposable local fixtures only,
 not untrusted production traffic. HTTPS and HTTP/2 support GET, POST, PUT, PATCH and DELETE with bounded
 headers/body and optional expectedStatus (2xx, default 200). They use the
-same normalization rules as HTTP/1.1; held/staged upload chunks and SSE
-event-aware barriers remain HTTP/1.1-only. WebSocket application message
+same normalization rules as HTTP/1.1, including staged upload and complete
+SSE event barriers. WebSocket application message
 handling is explicit; HTTP method/header/body/status options do not apply
 to WebSocket. These runners do not implement HTTP server deadlines, remote
 URLs, proxy/retry behavior, or provider-side billing evidence.
