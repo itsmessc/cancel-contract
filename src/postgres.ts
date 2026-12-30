@@ -12,7 +12,7 @@ import type { HttpRequestOptions } from './http/request.js';
 import { abortable, deferred } from './http/wait.js';
 
 /** Structural subset of pg's promise API. No driver is loaded by CancelContract. */
-export interface PostgresQueryResult { readonly rows: readonly unknown[]; }
+export interface PostgresQueryResult { readonly rows: readonly unknown[]; readonly command?: string; }
 export interface PostgresQueryClient {
   query(text: string, values?: unknown[]): Promise<PostgresQueryResult>;
 }
@@ -53,6 +53,8 @@ export interface PostgresCancellationOptions<ApplicationContext = undefined> ext
   path?: string;
   /** Connected control must return this successful status, default 200. */
   expectedStatus?: number;
+  /** Require app-owned BEGIN, one statement and COMMIT/ROLLBACK with observed closure. */
+  transaction?: boolean;
   withinMs?: number;
   controlWithinMs?: number;
   pollMs?: number;
@@ -67,10 +69,10 @@ export interface PostgresCancellationVerification {
 }
 
 export type PostgresCancellationTester = (path: string) => Promise<PostgresCancellationVerification>;
-const POSTGRES_DEFAULT_FIELDS = ['database','app','withinMs','controlWithinMs','pollMs','setupTimeoutMs','cleanupTimeoutMs','action','clientDeadlineMs','method','headers','body','expectedStatus'] as const;
+const POSTGRES_DEFAULT_FIELDS = ['database','app','withinMs','controlWithinMs','pollMs','setupTimeoutMs','cleanupTimeoutMs','action','clientDeadlineMs','method','headers','body','expectedStatus','transaction'] as const;
 const SIGNALS = ['started','cancelled','completed','failed','released'] as const;
 const IDENTITY_SQL = "SELECT pg_backend_pid() AS pid, extract(epoch from backend_start)::text AS backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()";
-const OBSERVE_SQL = "SELECT state, (left(query, length($3::text)) = $3::text) AS matching FROM pg_stat_activity WHERE pid = $1 AND extract(epoch from backend_start)::text = $2 AND datname = current_database()";
+const OBSERVE_SQL = "SELECT state, extract(epoch from xact_start)::text AS xact_start, (left(query, length($3::text)) = $3::text) AS matching, (left(query, length($4::text)) = $4::text) AS end_matching FROM pg_stat_activity WHERE pid = $1 AND extract(epoch from backend_start)::text = $2 AND datname = current_database()";
 
 interface Identity { readonly pid: number; readonly started: string; }
 type Terminal = 'completed' | 'cancelled' | 'failed';
@@ -93,8 +95,11 @@ function terminalFrom(error: unknown): Terminal {
   return error !== null && typeof error === 'object' && 'code' in error && error.code === '57014' ? 'cancelled' : 'failed';
 }
 
-function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIdentity: Identity, probe: Probe, pollMs: number) {
-  const marker = '/* cancel-contract:' + randomBytes(16).toString('hex') + ' */ ';
+function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIdentity: Identity, probe: Probe, pollMs: number, txProbe?: Probe) {
+  const token = randomBytes(16).toString('hex');
+  const marker = '/* cancel-contract:' + token + ' */ ';
+  const beginMarker = '/* cancel-contract-begin:' + token + ' */ ';
+  const endMarker = '/* cancel-contract-end:' + token + ' */ ';
   const started = deferred<boolean>();
   const controller = new AbortController();
   let client: PostgresPoolClient | undefined;
@@ -106,66 +111,117 @@ function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIden
   let released = false;
   let closed = false;
   let hasStarted = false;
+  let queryTerminalEmitted = false;
+  let transaction: 'none' | 'beginning' | 'open' | 'ending' | 'ended' | 'failed' = 'none';
+  let transactionStarted: string | undefined;
+  let endCommand: 'COMMIT' | 'ROLLBACK' | undefined;
 
   const unavailable = () => {
     if (closed) return;
-    for (const name of SIGNALS) probe.unavailable(name);
+    for (const name of SIGNALS) {
+      probe.unavailable(name);
+      txProbe?.unavailable(name);
+    }
     started.resolve(false);
   };
+  const invalid = () => {
+    if (!closed) {
+      probe.emit('failed');
+      txProbe?.emit('failed');
+      started.resolve(false);
+    }
+    return new Error('Invalid PostgreSQL application lease or transaction sequence');
+  };
+  async function activity(queryMarker: string) {
+    const observed = row(await observer.query(OBSERVE_SQL,
+      [workIdentity!.pid, workIdentity!.started, queryMarker, endMarker]));
+    if (typeof observed.state !== 'string' || observed.state === 'disabled' ||
+        typeof observed.matching !== 'boolean' || typeof observed.end_matching !== 'boolean' ||
+        (observed.xact_start !== null && typeof observed.xact_start !== 'string')) {
+      throw new Error('PostgreSQL activity visibility unavailable');
+    }
+    return observed as { state: string; matching: boolean; end_matching: boolean; xact_start: string | null };
+  }
+  async function verifyReuse() {
+    // Never start competing work until the app explicitly returned its lease.
+    while (!released && !closed) await delay(pollMs, undefined, { signal: controller.signal });
+    if (closed) return;
+    if (pool.totalCount !== 1 || pool.idleCount !== 1 || pool.waitingCount !== 0) { unavailable(); return; }
+    const reused = await pool.connect();
+    let healthyReuse = false;
+    try {
+      if (closed) return;
+      const actual = await identity(reused);
+      if (!same(actual, workIdentity!)) { unavailable(); return; }
+      const actualResult = row(await reused.query('SELECT 1 AS ready'));
+      if (actualResult.ready !== 1) { unavailable(); return; }
+      healthyReuse = true;
+    } finally { reused.release(!healthyReuse); }
+    if (!closed && healthyReuse && pool.idleCount === 1 && pool.waitingCount === 0) {
+      probe.emit('released');
+    } else if (!closed) unavailable();
+  }
+  function markQueryTerminal() {
+    if (!queryTerminalEmitted && terminal !== undefined) {
+      queryTerminalEmitted = true;
+      probe.emit(terminal);
+    }
+  }
   async function watch() {
     try {
       while (!closed && !controller.signal.aborted) {
-        const observed = row(await observer.query(OBSERVE_SQL, [workIdentity!.pid, workIdentity!.started, marker]));
+        const observed = await activity(marker);
         if (closed) return;
-        if (typeof observed.state !== 'string' || observed.state === 'disabled' || typeof observed.matching !== 'boolean') {
-          unavailable(); return;
-        }
         const active = observed.state === 'active' && observed.matching;
-        if (active && !hasStarted) {
-          hasStarted = true;
-          probe.emit('started');
-          started.resolve(true);
+        if (active) {
+          // An explicit transaction must be the very transaction we observed after BEGIN.
+          if (txProbe && observed.xact_start !== transactionStarted) { unavailable(); return; }
+          if (!hasStarted) {
+            hasStarted = true;
+            probe.emit('started');
+            started.resolve(true);
+          }
         }
-        if (terminal === 'failed') { probe.emit('failed'); started.resolve(false); return; }
+        if (terminal === 'failed') { markQueryTerminal(); started.resolve(false); return; }
+        if (transaction === 'failed') return; // failed command already recorded independently of cleanup
         if (!hasStarted && terminal !== undefined && !active) {
-          // Query completed too quickly to independently prove that actual work started.
           unavailable(); return;
         }
         if (hasStarted && terminal !== undefined && !active) {
-          // Do not treat any disappearing PID, replacement statement or active transaction as release.
-          if (observed.state !== 'idle') { unavailable(); return; }
-          probe.emit(terminal);
-          // Probe query only after the app released its lease, never enqueue competing work early.
-          while (!released && !closed) await delay(pollMs, undefined, { signal: controller.signal });
-          if (closed) return;
-          if (pool.totalCount !== 1 || pool.idleCount !== 1 || pool.waitingCount !== 0) { unavailable(); return; }
-          const reused = await pool.connect();
-          let healthyReuse = false;
-          try {
-            if (closed) return;
-            const actual = await identity(reused);
-            if (!same(actual, workIdentity!)) { unavailable(); return; }
-            // Real SQL succeeds on the exact same backend after application release.
-            const actualResult = row(await reused.query('SELECT 1 AS ready'));
-            if (actualResult.ready !== 1) { unavailable(); return; }
-            healthyReuse = true;
-          } finally { reused.release(!healthyReuse); }
-          if (!closed && healthyReuse && pool.idleCount === 1 && pool.waitingCount === 0) {
-            probe.emit('released');
-          } else if (!closed) unavailable();
-          return;
+          if (!txProbe) {
+            if (observed.state !== 'idle') { unavailable(); return; }
+            markQueryTerminal();
+            await verifyReuse();
+            return;
+          }
+          // The observed statement can be over while the transaction remains open or aborted.
+          // This is genuine SQL terminal evidence, not evidence that the lease is reusable.
+          const open = observed.matching && (
+            (observed.state === 'idle in transaction' && observed.xact_start === transactionStarted) ||
+            (observed.state === 'idle in transaction (aborted)' &&
+              (observed.xact_start === null || observed.xact_start === transactionStarted))
+          );
+          const ending = endCommand !== undefined && observed.end_matching &&
+            (observed.state === 'active' || observed.state === 'idle');
+          if (!open && !ending) { unavailable(); return; }
+          markQueryTerminal();
+          if (ending && transaction === 'ended' && observed.state === 'idle' && observed.xact_start === null) {
+            // The application executed the exact tagged transaction command, PostgreSQL sent its
+            // matching command tag, and the separate observer saw an idle backend with no transaction.
+            txProbe.emit(endCommand === 'COMMIT' ? 'completed' : 'cancelled');
+            await verifyReuse();
+            return;
+          }
+        } else if (hasStarted && !active && observed.state === 'active' && !observed.end_matching) {
+          unavailable(); return;
         }
-        if (hasStarted && !active && observed.state === 'active') { unavailable(); return; }
         await delay(pollMs, undefined, { signal: controller.signal });
       }
     } catch { if (!closed) unavailable(); }
   }
   const observedPool: ObservedPostgresPool = Object.freeze({
     async connect() {
-      if (closed || acquiring || client) {
-        if (!closed) probe.emit('failed');
-        throw new Error('Postgres test requires exactly one application lease');
-      }
+      if (closed || acquiring || client) throw invalid();
       acquiring = true;
       const acquired = await pool.connect();
       if (closed) { acquired.release(true); throw new Error('Postgres observation closed'); }
@@ -175,19 +231,54 @@ function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIden
         workIdentity = await identity(acquired);
         if (same(workIdentity, observerIdentity)) throw new Error('Independent observer connection required');
         if (closed) throw new Error('Postgres observation closed');
-      } catch (error) {
-        unavailable();
-        throw error;
-      }
+        if (txProbe) {
+          const initial = await activity(beginMarker);
+          if (initial.state !== 'idle' || initial.xact_start !== null || closed) throw new Error('Initial transaction state unavailable');
+        }
+      } catch (error) { unavailable(); throw error; }
       const lease: ObservedPostgresClient = Object.freeze({
         pid: workIdentity.pid,
         async query(text: string, values?: unknown[]) {
-          if (closed || released || issued || typeof text !== 'string' || !text.trim() || text.includes('\0')) {
-            if (!closed) probe.emit('failed');
-            throw new Error('Postgres test requires exactly one text query');
+          if (closed || released || typeof text !== 'string' || !text.trim() || text.includes('\0')) throw invalid();
+          const command = text.trim().replace(/;$/, '').trim().toUpperCase();
+          if (command === 'BEGIN') {
+            if (!txProbe || transaction !== 'none' || issued || (values !== undefined && values.length !== 0)) throw invalid();
+            transaction = 'beginning';
+            let result: PostgresQueryResult;
+            try {
+              result = await acquired.query({text:beginMarker+'BEGIN',queryMode:'extended'});
+              if (result.command !== 'BEGIN') throw new Error('BEGIN command tag unavailable');
+              const begun = await activity(beginMarker);
+              if (!begun.matching || begun.state !== 'idle in transaction' || begun.xact_start === null || closed) {
+                throw new Error('BEGIN transaction not independently observed');
+              }
+              transactionStarted = begun.xact_start;
+              transaction = 'open';
+              txProbe.emit('started');
+              return result;
+            } catch (error) { transaction = 'failed'; unavailable(); throw error; }
+          }
+          if (command === 'COMMIT' || command === 'ROLLBACK') {
+            if (!txProbe || transaction !== 'open' || terminal === undefined ||
+                (values !== undefined && values.length !== 0)) throw invalid();
+            transaction = 'ending';
+            endCommand = command;
+            try {
+              const result = await acquired.query({text:endMarker+command,queryMode:'extended'});
+              // A COMMIT in a failed transaction can return ROLLBACK. It is not an app rollback.
+              if (result.command !== command) throw new Error('Unexpected transaction command tag');
+              transaction = 'ended';
+              return result;
+            } catch (error) {
+              transaction = 'failed';
+              if (!closed) txProbe.emit('failed');
+              throw error;
+            }
+          }
+          if (issued || (txProbe && (transaction !== 'open' || !/^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|VALUES)\b/i.test(text)))) {
+            throw invalid();
           }
           issued = true;
-          // Prefix uniquely identifies THIS statement, never merely any query on this PID.
           watcher = watch();
           try {
             const result = await acquired.query({text: marker + text,queryMode:'extended',...(values===undefined?{}:{values})});
@@ -199,11 +290,10 @@ function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIden
           }
         },
         release() {
-          if (closed) return; // cleanup owns the lease after observation is sealed
-          if (released || terminal === undefined) {
-            probe.emit('failed');
-            throw new Error('Release requires a settled query and an unreleased lease');
-          }
+          if (closed) return;
+          if (released || terminal === undefined || transaction === 'ending' || transaction === 'beginning') throw invalid();
+          // A buggy app may actually return an aborted transaction to the pool. We do not repair it.
+          // The independent observer must prove the application ended the transaction before reuse.
           acquired.release();
           released = true;
         },
@@ -220,9 +310,8 @@ function observe(pool: PostgresPool, observer: PostgresQueryClient, observerIden
       closed = true;
       controller.abort();
       started.resolve(false);
-      // Cleanup occurs only after runContract seals observation; it cannot create PASS evidence.
+      // Cleanup is after the observation window. Closing an open transaction is not proof of rollback.
       if (client && !released) { client.release(true); released = true; }
-      // A completed result must have a genuine reuse check; an unfinished probe is not silently accepted.
       await watcher;
     }
   };
@@ -239,6 +328,8 @@ function normalized<ApplicationContext>(input: unknown) {
   validatePath(path);
   const request = normalizeRequestFields(o);
   const status = o.expectedStatus;
+  if (o.transaction!==undefined && typeof o.transaction!=='boolean') throw new TypeError('Invalid Postgres transaction mode');
+  const transaction=o.transaction===true;
   if (status!==undefined && (typeof status!=='number'||!Number.isInteger(status)||status<200||status>299)) throw new TypeError('Invalid expected status');
   const withinMs = bound(o.withinMs,'cancellation window',1000);
   const controlWithinMs = bound(o.controlWithinMs,'control window',Math.max(5000,withinMs));
@@ -252,7 +343,7 @@ function normalized<ApplicationContext>(input: unknown) {
   const clientDeadlineMs = o.clientDeadlineMs === undefined ? undefined : bound(o.clientDeadlineMs,'client deadline',25);
   if (clientDeadlineMs !== undefined && clientDeadlineMs >= 1500) throw new TypeError('Client deadline must fit action bound');
   return Object.freeze({database:o.database as PostgresCancellationOptions<ApplicationContext>['database'],app:o.app as PostgresCancellationOptions<ApplicationContext>['app'],
-    path,withinMs,controlWithinMs,pollMs,setupTimeoutMs,cleanupTimeoutMs,action,clientDeadlineMs,request,status} as const);
+    path,withinMs,controlWithinMs,pollMs,setupTimeoutMs,cleanupTimeoutMs,action,clientDeadlineMs,request,status,transaction} as const);
 }
 
 /** Runs connected control and real HTTP cancellation, independently observing a genuine PostgreSQL statement. */
@@ -272,7 +363,9 @@ async function verifyPostgres<ApplicationContext>(o: ReturnType<typeof normalize
       action: connected ? 'connected' : o.action,
       withinMs: connected ? o.controlWithinMs : o.withinMs,
       setupTimeoutMs: o.setupTimeoutMs, cleanupTimeoutMs: o.cleanupTimeoutMs,
-      barriers:['postgres'], operations:[{id:'postgres',policy:connected?'should-complete':'should-cancel',capabilities:SIGNALS,required:['released']}]
+      barriers:o.transaction?['postgres','postgresTransaction']:['postgres'],
+      operations:[{id:'postgres',policy:connected?'should-complete':'should-cancel',capabilities:SIGNALS,required:['released']},
+        ...(o.transaction?[{id:'postgresTransaction',policy:connected?'should-complete' as const:'should-cancel' as const,capabilities:SIGNALS}]:[])]
     });
     let database: PostgresTestDatabase<ApplicationContext> | undefined;
     let monitor: ReturnType<typeof observe> | undefined;
@@ -285,7 +378,7 @@ async function verifyPostgres<ApplicationContext>(o: ReturnType<typeof normalize
         database = fresh;
         const independent = await identity(database.observer);
         if (signal.aborted) throw new Error('Postgres setup aborted');
-        monitor = observe(database.pool,database.observer,independent,probe('postgres'),o.pollMs);
+        monitor = observe(database.pool,database.observer,independent,probe('postgres'),o.pollMs,o.transaction?probe('postgresTransaction'):undefined);
         const app = await o.app(monitor.pool,database.appContext);
         const target = await scope.listen(app);
         return {target,waitForStarted:s=>monitor!.waitForStarted(s),...(connected?{complete:()=>{ /* let actual SQL complete */ }}:{})};

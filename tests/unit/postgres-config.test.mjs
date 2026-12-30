@@ -18,6 +18,7 @@ test('Postgres options fail closed before creating connections',async()=>{
     {...base,method:'GET',body:'not valid'},
     {...base,method:'POST',headers:{connection:'close'}},
     {...base,expectedStatus:500},
+    {...base,transaction:'true'},
     {...base,get path(){throw new Error('getter executed');}},
   ]) await assert.rejects(assertPostgresCancellation(options),TypeError);
   assert.equal(called,0);

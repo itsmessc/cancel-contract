@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { Pool, Client } from 'pg';
 import { assertPostgresCancellation, createPostgresCancellationTester, ContractAssertionError } from 'cancel-contract';
 
@@ -12,7 +13,7 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1' || pars
 const connection = { connectionString:url, connectionTimeoutMillis:2000, query_timeout:5000 };
 const terminalCode = error => error instanceof ContractAssertionError;
 
-function createScenario({cancel = true, release = true, duration = 1.3, action = 'disconnect', observerSamePool=false, request, statement}={}) {
+function createScenario({cancel = true, release = true, duration = 1.3, action = 'disconnect', observerSamePool=false, request, statement, transaction=false, rollback=true, commit=true, endOnCancel}={}) {
   let factories = 0;
   const database = async () => {
     factories++;
@@ -48,9 +49,15 @@ function createScenario({cancel = true, release = true, duration = 1.3, action =
     };
     res.once('close',abort);
     try {
+      if(transaction) await lease.query('BEGIN');
       await (statement ? lease.query(statement) : lease.query('SELECT pg_sleep($1)', [duration]));
+      if(transaction) await lease.query(commit?'COMMIT':'ROLLBACK');
       if (!res.destroyed) res.writeHead(request?.expectedStatus??200).end('done');
     } catch {
+      if(transaction && rollback) {
+        // Application-driven transaction cleanup. No probe command can satisfy this.
+        await lease.query(endOnCancel??'ROLLBACK').catch(()=>{});
+      }
       if (!res.destroyed) res.writeHead(500).end('query failed');
     } finally {
       res.removeListener('close',abort);
@@ -59,7 +66,7 @@ function createScenario({cancel = true, release = true, duration = 1.3, action =
     }
   };
   return {
-    options:{database,app,path:'/db-search',action,withinMs:600,controlWithinMs:2300,pollMs:15,setupTimeoutMs:6000,cleanupTimeoutMs:6000,...request,
+    options:{database,app,path:'/db-search',action,withinMs:600,controlWithinMs:2300,pollMs:15,setupTimeoutMs:6000,cleanupTimeoutMs:6000,transaction,...request,
       ...(action==='client-deadline'?{clientDeadlineMs:40}:{})},
     count:()=>factories
   };
@@ -143,4 +150,87 @@ test('multiple SQL statements are rejected by the extended protocol, even withou
     assert.equal(error.result.action,'connected');
     return true;
   });
+});
+
+test('explicit transaction: real BEGIN, connected COMMIT, cancellation ROLLBACK, and same-backend reuse', {timeout:20_000}, async()=>{
+  const result=await assertPostgresCancellation(createScenario({transaction:true}).options);
+  for(const run of [result.connected,result.cancellation]){
+    assert.equal(run.status,'PASS');
+    const signals=operation=>run.timeline.filter(e=>e.kind==='signal'&&e.operation===operation&&e.phase!=='cleanup').map(e=>e.signal);
+    const terminal=run.action==='connected'?'completed':'cancelled';
+    assert.deepEqual(signals(1),['started',terminal,'released']);
+    assert.deepEqual(signals(2),['started',terminal]);
+    assert.equal(run.cleanup,'passed');
+    assert.ok(run.timeline.find(e=>e.kind==='signal'&&e.operation===2&&e.signal===terminal).ms<=run.deadlineMs);
+  }
+});
+
+test('explicit transaction: app cancels SQL but returns an aborted transaction without ROLLBACK', {timeout:20_000}, async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({transaction:true,rollback:false}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.equal(error.result.action,'disconnect');
+    assert.equal(error.result.status,'CONTRACT_VIOLATION');
+    assert.ok(error.result.timeline.some(e=>e.kind==='signal'&&e.operation===1&&e.signal==='cancelled'&&e.phase==='observation'));
+    assert.ok(error.result.assessment.findings.some(f=>f.operation===2&&f.signal==='cancelled'&&f.code==='REQUIRED_MISSING'));
+    assert.ok(error.result.assessment.findings.some(f=>f.operation===1&&f.signal==='released'&&f.code==='REQUIRED_MISSING'));
+    return true;
+  });
+});
+
+test('explicit transaction: rollback succeeds but the application leaks its lease', {timeout:20_000}, async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({transaction:true,release:false}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.equal(error.result.action,'disconnect');
+    assert.equal(error.result.status,'CONTRACT_VIOLATION');
+    assert.ok(error.result.timeline.some(e=>e.kind==='signal'&&e.operation===2&&e.signal==='cancelled'&&e.phase==='observation'));
+    assert.ok(error.result.assessment.findings.some(f=>f.operation===1&&f.signal==='released'&&f.code==='REQUIRED_MISSING'));
+    return true;
+  });
+});
+
+test('explicit transaction: application ignores cancellation and its SQL remains running', {timeout:20_000},async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({transaction:true,cancel:false}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.equal(error.result.action,'disconnect');
+    assert.equal(error.result.status,'CONTRACT_VIOLATION');
+    for(const operation of [1,2]) assert.ok(error.result.assessment.findings.some(f=>f.operation===operation&&f.signal==='cancelled'&&f.code==='REQUIRED_MISSING'));
+    return true;
+  });
+});
+
+test('explicit transaction: COMMIT after query cancellation is not explicit ROLLBACK evidence', {timeout:20_000},async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({transaction:true,endOnCancel:'COMMIT'}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.equal(error.result.action,'disconnect');
+    assert.notEqual(error.result.status,'PASS');
+    assert.ok(!error.result.timeline.some(e=>e.kind==='signal'&&e.operation===2&&e.signal==='cancelled'&&e.phase==='observation'));
+    return true;
+  });
+});
+
+test('explicit transaction: normal control must COMMIT rather than roll back', {timeout:20_000},async()=>{
+  await assert.rejects(assertPostgresCancellation(createScenario({transaction:true,commit:false}).options),error=>{
+    assert.ok(terminalCode(error));
+    assert.equal(error.result.action,'connected');
+    assert.equal(error.result.status,'CONTRACT_VIOLATION');
+    assert.ok(error.result.assessment.findings.some(f=>f.operation===2&&f.signal==='cancelled'&&f.code==='FORBIDDEN_OBSERVED'));
+    return true;
+  });
+});
+
+test('explicit transaction: real connected INSERT commits and canceled INSERT leaves no second row', {timeout:20_000},async()=>{
+  const table='cancelcontract_tx_'+randomBytes(8).toString('hex');
+  const reader=new Client(connection);
+  await reader.connect();
+  try {
+    await reader.query('CREATE TABLE '+table+' (value integer NOT NULL)');
+    const statement='INSERT INTO '+table+'(value) SELECT 1 FROM pg_sleep(1.3)';
+    const result=await assertPostgresCancellation(createScenario({transaction:true,statement}).options);
+    assert.equal(result.connected.status,'PASS');
+    assert.equal(result.cancellation.status,'PASS');
+    const count=await reader.query('SELECT count(*)::integer AS rows FROM '+table);
+    assert.equal(count.rows[0].rows,1);
+  } finally {
+    try { await reader.query('DROP TABLE IF EXISTS '+table); } finally { await reader.end(); }
+  }
 });

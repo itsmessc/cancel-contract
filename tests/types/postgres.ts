@@ -26,3 +26,20 @@ const contextual = createPostgresCancellationTester({
   }
 });
 void contextual('/db');
+
+const transaction = createPostgresCancellationTester({
+  database: () => disposable,
+  transaction:true,
+  app: db => async (_req,res) => {
+    const lease=await db.connect();
+    try {
+      await lease.query('BEGIN');
+      await lease.query('SELECT pg_sleep($1)',[1]);
+      await lease.query('COMMIT');
+      res.end('ok');
+    } catch {
+      await lease.query('ROLLBACK');
+    } finally { lease.release(); }
+  }
+});
+void transaction('/db');
