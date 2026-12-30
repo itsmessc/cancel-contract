@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+.tmp/
+temp/
+test-results/
+playwright-report/
+.DS_Store
+artifacts/
+*.tgz
+.npmrc
+.npmrc.local

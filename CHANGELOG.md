@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0-beta.2 (2026-12-30, release candidate)
+
+- Introduced assertCancellation and createCancellationTester: a one-call test or one-time setup for route-only tests with a normal completion control and real cancellation check, using a standard Node or Express app factory and configurable local upstream.
+- Defaults require no custom contract, probes, sockets, timers or lifecycle code. Normal completion and cancellation use separate time allowances. Supports client deadline, streaming and a configurable pre-headers fixture response. The advanced API remains intact.
+- Added executable quickstarts and independent consumer tests that catch deliberately broken cancellation; refreshed developer and publication guides.
+
+## 0.1.0-beta.1 (2026-12-30, local candidate, unpublished)
+
+- Hardened runtime HTTP options and prepared scenario validation; immutable snapshots reject unknown/accessor fields before allocating fixtures.
+- Await async completion/deadline hooks, fail closed on unexpected handler/response/probe errors and disallow async scope timer callbacks.
+- Added bounded scope resource counts, closure-race drain and completed-evidence assertion checks.
+- Added testing walkthrough and guarded future publishable-artifact verification mode; current package stays private. No speculative protocol or framework expansions.
+
+## 0.1.0-beta.0 (2026-12-30, local candidate, unpublished)
+
+### Added
+- Strict TypeScript contract declarations and runtime parsing; isolated monotonic event ledger and explicit capability checks.
+- Real scoped HTTP/1.1 GET harness, upstream fixtures, pre-headers and streaming disconnects, client and server deadlines, connected positive control.
+- Request-owned, durable and observe-only policies; independent bounded observation and cleanup with six result categories.
+- Runner-independent assertion API and immutable redacted report schema v1, including a separately exported JSON Schema.
+- Working plain Node and Express examples, tested node:test and Vitest usage.
+- Local Windows/Ubuntu WSL2 compatibility evidence for Node 22.24.0, 24.14.0 and 24.24.0; configured hosted CI matrix.
+- Explicit minimal package contents, isolated packed-consumer verification, development lint and release checklist.
+
+### Limitations
+- ESM-only beta candidate. Scoped local synthetic fixtures, not production traffic.
+- A socket close does not establish remote processing cessation, billing cessation or database cancellation. Application-owned evidence is required.
+- No HTTPS, HTTP/2, WebSocket, uploads, framework-wide adapter claims or shared connection pooling.
+- Historical beta.0 was a local candidate. See published release notes and CI results for later verification.

@@ -1,0 +1,379 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CancelContract result report v1",
+  "description": "Allowlisted normalized evidence representation; not a proof of semantic authenticity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "status",
+    "assessment",
+    "cleanup",
+    "action",
+    "withinMs",
+    "operations",
+    "actionMs",
+    "deadlineMs",
+    "observationClosedMs",
+    "timeline"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "CONTRACT_VIOLATION",
+        "INVALID_SCENARIO",
+        "INFRA_FAILURE",
+        "MISSING_CAPABILITY",
+        "CLEANUP_FAILURE"
+      ]
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "findings"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "CONTRACT_VIOLATION",
+            "INVALID_SCENARIO",
+            "INFRA_FAILURE",
+            "MISSING_CAPABILITY"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "not-run"
+      ]
+    },
+    "cleanupFinding": {
+      "$ref": "#/$defs/finding"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "disconnect",
+        "client-deadline",
+        "server-deadline",
+        "connected"
+      ]
+    },
+    "withinMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60000
+    },
+    "operations": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "policy"
+        ],
+        "properties": {
+          "operation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "policy": {
+            "type": "string",
+            "enum": [
+              "should-cancel",
+              "should-complete",
+              "observe-only"
+            ]
+          }
+        }
+      }
+    },
+    "actionMs": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "deadlineMs": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "observationClosedMs": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "timeline": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "transport": {
+      "$ref": "#/$defs/transport"
+    }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "BARRIER_MISSING",
+            "BARRIER_TERMINATED",
+            "DUPLICATE_START",
+            "ACTION_MISSING",
+            "ACTION_WRONG",
+            "ACTION_DUPLICATE",
+            "WINDOW_INCOMPLETE",
+            "CAPABILITY_MISSING",
+            "REQUIRED_MISSING",
+            "REQUIRED_LATE",
+            "FORBIDDEN_OBSERVED",
+            "SETUP_TIMEOUT",
+            "SETUP_ERROR",
+            "ACTION_TIMEOUT",
+            "ACTION_ERROR",
+            "OBSERVATION_ERROR",
+            "CLEANUP_TIMEOUT",
+            "CLEANUP_ERROR",
+            "TRANSPORT_PRECONDITION"
+          ]
+        },
+        "operation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "signal": {
+          "type": "string",
+          "enum": [
+            "started",
+            "cancelled",
+            "completed",
+            "released",
+            "failed"
+          ]
+        },
+        "evidenceSeq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        }
+      }
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "ms",
+            "phase",
+            "kind",
+            "action"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "ms": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "setup",
+                "observation",
+                "cleanup"
+              ]
+            },
+            "kind": {
+              "const": "action"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "disconnect",
+                "client-deadline",
+                "server-deadline",
+                "connected"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "ms",
+            "phase",
+            "kind",
+            "operation",
+            "signal"
+          ],
+          "properties": {
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            "ms": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "setup",
+                "observation",
+                "cleanup"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "signal",
+                "unavailable"
+              ]
+            },
+            "operation": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "signal": {
+              "type": "string",
+              "enum": [
+                "started",
+                "cancelled",
+                "completed",
+                "released",
+                "failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase",
+        "clientOperation",
+        "statusCode",
+        "chunksSeen",
+        "cleanupResources"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "pre-headers",
+            "stream"
+          ]
+        },
+        "clientOperation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "statusCode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunksSeen": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cleanupResources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "servers",
+            "serverSockets",
+            "exchanges",
+            "timers"
+          ],
+          "properties": {
+            "servers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "serverSockets": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "exchanges": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "timers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        }
+      }
+    }
+  }
+}

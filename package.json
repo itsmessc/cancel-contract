@@ -1,0 +1,84 @@
+{
+  "name": "cancel-contract",
+  "version": "0.1.0-beta.2",
+  "private": false,
+  "description": "Test real HTTP request cancellation and independently observed downstream resource release.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:core && npm run test:integration && npm run test:m0 && npm run test:vitest",
+    "demo:m0": "node spike/demo.mjs",
+    "repeat:m0": "node spike/repeat.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:core": "npm run build && npm run typecheck:api && node --test tests/unit/*.test.mjs",
+    "test:m0": "node --test spike/scenario.test.mjs",
+    "typecheck:api": "tsc -p tests/types/tsconfig.json",
+    "test:integration": "node --test tests/integration/*.test.mjs",
+    "demo:m2": "npm run build && node fixtures/apps/demo.mjs",
+    "test:vitest": "vitest run --config vitest.config.mjs",
+    "demo:node": "npm run build && node examples/node-http/demo.mjs",
+    "demo:express": "npm run build && node examples/express/demo.mjs",
+    "benchmark:m3": "npm run build && node scripts/benchmark.mjs",
+    "verify:examples": "node scripts/verify-examples.mjs",
+    "lint": "eslint .",
+    "build:release": "node scripts/clean-dist.mjs && tsc -p tsconfig.release.json",
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "verify:consumer": "node scripts/verify-consumer.mjs",
+    "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "ajv": "8.21.0",
+    "eslint": "10.17.0",
+    "express": "5.3.0",
+    "globals": "17.15.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "^22.24.0 || ^24.14.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./result.schema.json": "./docs/result.schema.json"
+  },
+  "license": "MIT",
+  "keywords": [
+    "cancellation",
+    "testing",
+    "http",
+    "abort-controller",
+    "nodejs",
+    "contract-testing"
+  ],
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "docs/result.schema.json",
+    "docs/DEVELOPER-GUIDE.md",
+    "docs/CORE-CONTRACT.md",
+    "docs/HTTP-HARNESS.md",
+    "docs/COMPATIBILITY.md",
+    "examples/node-http/*.mjs",
+    "examples/express/*.mjs",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/TESTING.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itsmessc/cancel-contract.git"
+  },
+  "homepage": "https://github.com/itsmessc/cancel-contract#readme",
+  "bugs": {
+    "url": "https://github.com/itsmessc/cancel-contract/issues"
+  }
+}

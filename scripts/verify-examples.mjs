@@ -1,0 +1,16 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+for(const example of ['node-http','express']){
+  for(const demo of ['demo.mjs','quickstart.mjs'])for(const broken of [false,true]){
+    const args=['examples/'+example+'/'+demo,...(broken?['--broken','--stream']:[])];
+    const result=spawnSync(process.execPath,args,{cwd:root,encoding:'utf8',timeout:10000});
+    if(result.error)throw result.error;
+    const output=(result.stdout??'')+(result.stderr??'');
+    const expected=broken?'CONTRACT_VIOLATION':'PASS';
+    if(result.status!==(broken?1:0)||!output.includes(expected)||!output.includes('servers=0, sockets=0, exchanges=0, timers=0')){
+      throw new Error('Example verification failed: '+example+' '+expected+'\n'+output);
+    }
+    console.log(example+'/'+demo+' '+expected+' exit '+result.status);
+  }
+}
