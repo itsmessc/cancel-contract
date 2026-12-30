@@ -9,8 +9,8 @@ export type ObservedOperationState = 'pending' | 'running' | 'cancelled' | 'comp
 export interface OperationSnapshot {
   /** Authoritative state of this exact operation, not the local request promise. */
   readonly state: ObservedOperationState;
-  /** Independently verified resource release, never inferred from an error alone. */
-  readonly released: boolean;
+  /** Independently verified release, or null if this source cannot observe it. */
+  readonly released: boolean | null;
 }
 export interface OperationObserverOptions {
   /** Read one operation's independent status; must honor the read signal. */
@@ -31,7 +31,7 @@ function positive(value: unknown, limit: number, label: string): number {
 }
 function snapshot(input: unknown): OperationSnapshot {
   const data=dataFields(input,['state','released'],'operation snapshot');
-  if(typeof data.state!=='string'||!states.includes(data.state as ObservedOperationState)||typeof data.released!=='boolean'){
+  if(typeof data.state!=='string'||!states.includes(data.state as ObservedOperationState)||(typeof data.released!=='boolean'&&data.released!==null)){
     throw new TypeError('Invalid operation snapshot');
   }
   const state=data.state as ObservedOperationState;
@@ -57,6 +57,7 @@ export function watchOperation(probe: Probe, input: OperationObserverOptions): O
   const startTime=performance.now();
   let previous: OperationSnapshot | undefined;
   let seenStart=false;
+  let releaseUnavailable=false;
   const fail=()=>{
     if(life.signal.aborted)return;
     // Unavailable required *and forbidden* signals must fail closed.
@@ -85,10 +86,14 @@ export function watchOperation(probe: Probe, input: OperationObserverOptions): O
       while(!life.signal.aborted){
         const current=await readBounded();
         if(life.signal.aborted)break;
+        if(current.released===null&&!releaseUnavailable){
+          if(!probe.unavailable('released'))throw new Error('Operation observation unavailable');
+          releaseUnavailable=true;
+        }
         if(previous){
           if(previous.state==='running'&&current.state==='pending')throw new Error('Operation identity regressed');
           if(previous.state!=='pending'&&previous.state!=='running'&&current.state!==previous.state)throw new Error('Terminal state changed');
-          if(previous.released&&!current.released)throw new Error('Release regressed');
+          if(previous.released===true&&current.released!==true)throw new Error('Release regressed');
         }
         if(current.state==='running'&&!seenStart){
           emit('started');seenStart=true;started.resolve(true);
@@ -96,7 +101,7 @@ export function watchOperation(probe: Probe, input: OperationObserverOptions): O
         if(current.state!=='running'&&current.state!=='pending'){
           if(!seenStart)throw new Error('No observed running state');
           if(previous?.state!==current.state)emit(current.state);
-          if(current.released&&!previous?.released)emit('released');
+          if(current.released===true&&previous?.released!==true)emit('released');
         }
         previous=current;
         await delay(Math.min(intervalMs,Math.max(1,maxLifetimeMs-(performance.now()-startTime))),undefined,{signal:life.signal});

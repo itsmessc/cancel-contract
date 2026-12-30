@@ -77,3 +77,24 @@ test('reject invalid status observer options and stop never-read observer',async
   await assert.rejects(observer.waitForStarted(controller.signal));
   await observer.close();
 });
+
+test('provider terminal cancellation without release evidence is explicit, never a release pass',async()=>{
+  for(const mustRelease of [false,true]){
+    const contract=defineContract({action:'disconnect',withinMs:160,barriers:['work'],operations:[{
+      id:'work',policy:'should-cancel',capabilities:['started','cancelled','completed','failed','released'],
+      ...(mustRelease?{required:['released']}:{})
+    }]});
+    let state='running',observer;
+    const result=await runContract(contract,{
+      async setup({probe,signal}){
+        observer=watchOperation(probe('work'),{intervalMs:5,read:()=>({state,released:null})});
+        await observer.waitForStarted(signal);
+      },
+      action({markAction}){markAction('disconnect');state='cancelled';},
+      async cleanup(){await observer.close();}
+    });
+    assert.equal(result.status,mustRelease?'MISSING_CAPABILITY':'PASS');
+    assert.ok(result.timeline.some(e=>e.kind==='unavailable'&&e.signal==='released'));
+    assert.ok(!result.timeline.some(e=>e.kind==='signal'&&e.signal==='released'));
+  }
+});
