@@ -24,7 +24,8 @@
     "build:release": "node scripts/clean-dist.mjs && tsc -p tsconfig.release.json",
     "verify:pack": "node scripts/verify-pack.mjs",
     "verify:consumer": "node scripts/verify-consumer.mjs",
-    "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs"
+    "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs",
+    "test:postgres": "npm run build && node --test tests/postgres/*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -33,6 +34,7 @@
     "eslint": "10.17.0",
     "express": "5.3.0",
     "globals": "17.15.1",
+    "pg": "8.23.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.79.0",
     "vitest": "5.1.2",
@@ -73,7 +75,8 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "docs/TESTING.md"
+    "docs/TESTING.md",
+    "docs/POSTGRES.md"
   ],
   "repository": {
     "type": "git",

@@ -31,3 +31,5 @@ export type { UrlCancellationOptions, UrlStartContext, UrlRoute, UrlCancellation
 export type { OwnedUrlTarget } from './url/owned-server.js';
 export { runProtocolContract, assertProtocolContract, assertProtocolCancellation, createProtocolCancellationTester } from './protocols/run.js';
 export type { Protocol, ProtocolPhase, LocalTls, ProtocolTarget, ProtocolSetupContext, PreparedProtocolScenario, ProtocolScenarioOptions, ProtocolFixtureOptions, ProtocolFixtureVerification, ProtocolCancellationTester } from './protocols/run.js';
+export { assertPostgresCancellation, createPostgresCancellationTester } from './postgres.js';
+export type { PostgresQueryResult, PostgresQueryClient, PostgresPoolClient, PostgresPool, PostgresTestDatabase, ObservedPostgresClient, ObservedPostgresPool, PostgresCancellationOptions, PostgresCancellationVerification, PostgresCancellationTester } from './postgres.js';
