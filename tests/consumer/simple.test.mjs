@@ -70,3 +70,21 @@ test('installed URL tester directly starts a fresh owned framework server',async
   assert.equal(result.connected.status,'PASS');
   assert.equal(result.cancellation.status,'PASS');
 });
+
+test('installed URL tester proves a real partial upload stops',async()=>{
+  const receipts=[];
+  const check=createUrlCancellationTester({method:'POST',phase:'upload',upload:{first:'begin',rest:'end'},withinMs:300,controlWithinMs:500,
+    start:({upstreamUrl,listen})=>listen(http.createServer((req,res)=>{
+      const bytes=[];receipts.push(bytes);req.on('data',chunk=>bytes.push(chunk));
+      req.on('error',()=>{});res.on('error',()=>{});
+      const outgoing=http.request(upstreamUrl,{agent:false,method:'POST',headers:{'Content-Length':req.headers['content-length']}},response=>{
+        response.on('error',()=>{if(!res.destroyed)res.destroy();});if(res.destroyed){response.resume();return;}response.pipe(res);
+      });
+      outgoing.on('error',()=>{if(!res.destroyed)res.destroy();});
+      const cancel=()=>{if(!res.writableFinished)outgoing.destroy();};
+      req.once('aborted',cancel);res.once('close',cancel);req.pipe(outgoing);
+    }))});
+  const result=await check(base=>base+'/upload');
+  assert.equal(result.connected.status,'PASS');assert.equal(result.cancellation.status,'PASS');
+  assert.deepEqual(receipts.map(parts=>Buffer.concat(parts).toString()),['beginend','begin']);
+});

@@ -193,3 +193,96 @@ test('cleanup hook failure cannot be a pass even with valid observation',async()
     assert.doesNotMatch(e.message,/private cleanup matter/);
   }));
 });
+
+test('URL tester sends supported methods, bounded bodies and copied headers directly',async()=>{
+  const cases=['POST','PUT','PATCH','DELETE'].map(method=>{
+    const seen=[],bytes=Uint8Array.of(0,7,255),headers={'Content-Type':'application/octet-stream','x-secret':'redact-canary'};
+    const check=createUrlCancellationTester({...fast,method,body:bytes,headers,start:({upstreamUrl,listen})=>listen(http.createServer(async(req,res)=>{
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      seen.push([req.method,req.url,req.headers['x-secret'],Buffer.concat(chunks)]);
+      createApp(upstreamUrl)(req,res);
+    }))});
+    bytes[0]=100;headers['x-secret']='changed';
+    return check(base=>base+'/data?q=secret-path').then(result=>{
+      pair(result);
+      assert.deepEqual(seen,Array.from({length:2},()=>[method,'/data?q=secret-path','redact-canary',Buffer.from([0,7,255])]));
+      assert.doesNotMatch(JSON.stringify(toReport(result.cancellation)),/secret-path|redact-canary/);
+    });
+  });
+  await Promise.all(cases);
+});
+
+test('URL SSE trigger uses a complete data event and independently detects missing cancellation',async()=>{
+  const make=broken=>createUrlCancellationTester({...fast,method:'POST',body:'{}',headers:{'content-type':'application/json'},phase:'sse',
+    start:({upstreamUrl,listen})=>listen(http.createServer(async(req,res)=>{
+      for await(const _chunk of req){/* consume synthetic body */}
+      createApp(upstreamUrl,{broken})(req,res);
+    }))});
+  const result=await make(false)(base=>new URL('/sse',base));
+  pair(result);assert.equal(result.cancellation.transport.phase,'sse');
+  assert.ok(result.cancellation.transport.chunksSeen>0);
+  await assert.rejects(make(true)('/sse'),failure('disconnect',e=>assert.equal(e.result.status,'CONTRACT_VIOLATION')));
+});
+
+test('URL SSE heartbeat-only response cannot satisfy start evidence',async()=>{
+  const check=createUrlCancellationTester({...fast,phase:'sse',barrierTimeoutMs:150,start:({upstreamUrl,listen})=>listen(http.createServer((_req,res)=>{
+    const outgoing=http.get(upstreamUrl,{agent:false},response=>{
+      response.on('error',()=>{});res.writeHead(200,{'Content-Type':'text/event-stream'});
+      response.on('data',()=>{if(!res.destroyed)res.write(': heartbeat\n\n');});
+      response.on('end',()=>{if(!res.destroyed)res.end();});
+    });
+    outgoing.on('error',()=>{});res.on('error',()=>{});res.once('close',()=>outgoing.destroy());
+  }))});
+  await assert.rejects(check('/sse'),failure('connected',e=>{
+    assert.equal(e.result.status,'INVALID_SCENARIO');assert.equal(e.result.actionMs,null);
+  }));
+});
+
+function uploadStart(broken,receipts){
+  return ({upstreamUrl,listen})=>listen(http.createServer((req,res)=>{
+    const bytes=[];receipts.push(bytes);req.on('data',chunk=>bytes.push(chunk));
+    req.on('error',()=>{});res.on('error',()=>{});
+    const outgoing=http.request(upstreamUrl,{agent:false,method:'POST',headers:{'Content-Length':req.headers['content-length']}},response=>{
+      response.on('error',()=>{if(!res.destroyed)res.destroy();});
+      if(res.destroyed){response.resume();return;}
+      response.pipe(res);
+    });
+    outgoing.on('error',()=>{if(!res.destroyed)res.destroy();});
+    const cancel=()=>{if(!broken&&!res.writableFinished)outgoing.destroy();};
+    res.once('close',cancel);req.once('aborted',cancel);req.pipe(outgoing);
+  }));
+}
+test('URL staged upload uses actual partial upstream receipt, sends rest only on connected control',async()=>{
+  const receipts=[];
+  const result=await createUrlCancellationTester({...fast,phase:'upload',method:'POST',upload:{first:'begin',rest:'end'},start:uploadStart(false,receipts)})(base=>base+'/upload');
+  pair(result);assert.equal(result.cancellation.transport.phase,'upload');assert.equal(result.cancellation.transport.statusCode,null);
+  assert.deepEqual(receipts.map(parts=>Buffer.concat(parts).toString()),['beginend','begin']);
+});
+test('URL staged upload distinguishes broken cancellation from client disconnect',async()=>{
+  const receipts=[];
+  await assert.rejects(createUrlCancellationTester({...fast,phase:'upload',method:'POST',action:'client-deadline',clientDeadlineMs:25,
+    upload:{first:'begin',rest:'end'},start:uploadStart(true,receipts)})('/upload'),failure('client-deadline',e=>{
+    assert.equal(e.result.status,'CONTRACT_VIOLATION');assert.equal(e.result.transport.phase,'upload');
+  }));
+  assert.deepEqual(receipts.map(parts=>Buffer.concat(parts).toString()),['beginend','begin']);
+});
+test('URL staged upload buffering without independent partial receipt cannot pass',async()=>{
+  const check=createUrlCancellationTester({...fast,phase:'upload',method:'POST',upload:{first:'begin',rest:'end'},barrierTimeoutMs:100,
+    start:({upstreamUrl,listen})=>listen(http.createServer(async(req,res)=>{
+      try{for await(const _chunk of req){/* wait for full body */}createApp(upstreamUrl)(req,res);}catch{/* cancelled upload */}
+    }))});
+  await assert.rejects(check('/upload'),failure('connected',e=>assert.equal(e.result.status,'INVALID_SCENARIO')));
+});
+test('URL tester rejects malformed method, body, framing headers and upload options before start',()=>{
+  let calls=0;
+  const start=()=>{calls++;throw new Error();};
+  for(const options of [
+    {method:'CONNECT'},{method:'GET',body:'x'},{method:'POST',body:new Uint8Array(65537)},
+    {method:'POST',headers:{host:'external.invalid'}},{method:'POST',headers:{'Content-Length':'0'}},
+    {method:'POST',headers:{'x-secret':'private\r\nvalue'}},{method:'POST',phase:'upload'},
+    {method:'POST',upload:{first:'a',rest:'b'}},{method:'POST',phase:'upload',upload:{first:'',rest:'b'}},
+    {method:'POST',phase:'upload',upload:{first:'a',rest:'b'},body:'c'},
+    {phase:'sse',upstreamResponse:{body:'x'}},
+  ])assert.throws(()=>createUrlCancellationTester({start,...options}),TypeError);
+  assert.equal(calls,0);
+});

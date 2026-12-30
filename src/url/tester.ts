@@ -6,9 +6,11 @@ import { defineContract } from '../core/contract.js';
 import { InvalidScenarioError, runContract } from '../core/run.js';
 import type { Contract } from '../core/types.js';
 import { stalledUpstream, normalizeFixtureResponse } from '../fixtures/stalled.js';
-import type { FixtureResponse, StalledUpstream } from '../fixtures/stalled.js';
+import type { FixtureResponse, StalledUpstream, HttpPhase } from '../fixtures/stalled.js';
 import { dataFields, validatePath } from '../http/config.js';
 import { HttpExchange } from '../http/exchange.js';
+import { normalizeRequestFields, requestKeys } from '../http/request.js';
+import type { HttpRequestOptions } from '../http/request.js';
 import { HttpScope } from '../http/scope.js';
 import type { HttpContractResult } from '../http/run.js';
 import { abortable } from '../http/wait.js';
@@ -26,7 +28,7 @@ export interface UrlStartContext {
   onCleanup(cleanup: (signal: AbortSignal) => void | Promise<void>): void;
 }
 
-export interface UrlCancellationOptions {
+export interface UrlCancellationOptions extends HttpRequestOptions {
   /** Construct the disposable app each time; return the issued listener target. */
   start(context: UrlStartContext): OwnedUrlTarget | Promise<OwnedUrlTarget>;
   /** Cancellation observation window (default 500ms). */
@@ -39,7 +41,7 @@ export interface UrlCancellationOptions {
   cleanupTimeoutMs?: number;
   /** Wait for actual dependency evidence after dispatch (default max 1s). */
   barrierTimeoutMs?: number;
-  phase?: 'pre-headers' | 'stream';
+  phase?: HttpPhase;
   action?: 'disconnect' | 'client-deadline';
   clientDeadlineMs?: number;
   expectedStatus?: number;
@@ -58,7 +60,7 @@ const DEFAULT_RESPONSE = Object.freeze({body:'{"ok":true}',contentType:'applicat
 const MAX_CLEANUP_HOOKS=16;
 const FIELDS = [
   'start','withinMs','controlWithinMs','setupTimeoutMs','cleanupTimeoutMs','barrierTimeoutMs',
-  'phase','action','clientDeadlineMs','expectedStatus','upstreamResponse',
+  'phase','action','clientDeadlineMs','expectedStatus','upstreamResponse',...requestKeys,
 ] as const;
 
 function bounded(value: unknown, label: string): number {
@@ -78,15 +80,17 @@ function normalize(input: UrlCancellationOptions) {
   const barrierTimeoutMs=bounded(o.barrierTimeoutMs===undefined?Math.min(1000,Math.max(1,Math.floor(setupTimeoutMs/2))):o.barrierTimeoutMs,'dependency start bound');
   if(barrierTimeoutMs>=setupTimeoutMs)throw new TypeError('Dependency start bound must fit setup bound');
   const phase=o.phase===undefined?'pre-headers':o.phase;
-  if(phase!=='pre-headers'&&phase!=='stream')throw new TypeError('Invalid URL test phase');
+  if(phase!=='pre-headers'&&phase!=='stream'&&phase!=='sse'&&phase!=='upload')throw new TypeError('Invalid URL test phase');
+  const request=normalizeRequestFields(o);
+  if((phase==='upload')!==(request.upload!==undefined))throw new TypeError('Upload phase requires held upload chunks');
   const action=o.action===undefined?'disconnect':o.action;
   if(action!=='disconnect'&&action!=='client-deadline')throw new TypeError('Invalid URL test action');
   if(o.clientDeadlineMs!==undefined&&action!=='client-deadline')throw new TypeError('Client deadline requires client-deadline action');
   const deadline=bounded(o.clientDeadlineMs===undefined?25:o.clientDeadlineMs,'client deadline');
   const expectedStatus=o.expectedStatus===undefined?200:o.expectedStatus;
   if(typeof expectedStatus!=='number'||!Number.isInteger(expectedStatus)||expectedStatus<200||expectedStatus>299)throw new TypeError('Expected status must be 2xx');
-  if(phase==='stream'&&o.upstreamResponse!==undefined)throw new TypeError('Custom response requires pre-headers phase');
-  const response=phase==='pre-headers'?normalizeFixtureResponse(o.upstreamResponse===undefined?DEFAULT_RESPONSE:o.upstreamResponse):undefined;
+  if((phase==='stream'||phase==='sse')&&o.upstreamResponse!==undefined)throw new TypeError('Custom response requires pre-headers or upload phase');
+  const response=(phase==='pre-headers'||phase==='upload')?normalizeFixtureResponse(o.upstreamResponse===undefined?DEFAULT_RESPONSE:o.upstreamResponse):undefined;
   const spec=(kind:'connected'|'disconnect'|'client-deadline',windowMs:number)=>defineContract({
     action:kind,withinMs:windowMs,setupTimeoutMs,cleanupTimeoutMs,
     barriers:[UPSTREAM_ID,CLIENT_ID],
@@ -97,7 +101,7 @@ function normalize(input: UrlCancellationOptions) {
   });
   const cancelContract=spec(action,withinMs);
   if(action==='client-deadline'&&deadline>=cancelContract.actionTimeoutMs)throw new TypeError('Client deadline must fit action bound');
-  return Object.freeze({start,barrierTimeoutMs,phase,deadline,response,expectedStatus,cancelContract,controlContract:spec('connected',controlWithinMs)} as const);
+  return Object.freeze({start,barrierTimeoutMs,phase,deadline,response,request,expectedStatus,cancelContract,controlContract:spec('connected',controlWithinMs)} as const);
 }
 
 function originPath(value: unknown, baseUrl: string): string {
@@ -126,8 +130,12 @@ async function run(
   let chunksSeen=0;
   let accepting=true;
   const checkPhase=()=>{
-    if(!client||client.outcome||(config.phase==='pre-headers'?client.statusCode!==null:client.chunkCount===0))throw new InvalidScenarioError('URL trigger phase not established');
-    if(config.phase==='stream'&&client.statusCode!==config.expectedStatus)throw new Error('Unexpected streaming response');
+    if(!client||client.outcome||
+      ((config.phase==='pre-headers'||config.phase==='upload')&&client.statusCode!==null)||
+      (config.phase==='upload'&&!client.uploadPending)||
+      (config.phase==='stream'&&client.chunkCount===0)||
+      (config.phase==='sse'&&!client.hasSseEvent))throw new InvalidScenarioError('URL trigger phase not established');
+    if((config.phase==='stream'||config.phase==='sse')&&client.statusCode!==config.expectedStatus)throw new Error('Unexpected streaming response');
   };
   const result=await runContract(contract,{
     async setup(ctx){
@@ -150,7 +158,7 @@ async function run(
       // A fixture started by app startup is not evidence for a route.
       if(fixture.active()!==0)throw new InvalidScenarioError('Upstream started before client dispatch');
       selected(path);
-      client=new HttpExchange(port,path,{probe:ctx.probe(CLIENT_ID),expectedStatus:config.expectedStatus},
+      client=new HttpExchange(port,path,{...config.request,probe:ctx.probe(CLIENT_ID),expectedStatus:config.expectedStatus},
         ()=>{exchangeCount=0;},()=>owner.fault());
       exchangeCount=client.isReleased?0:1;
       const wait=new AbortController();
@@ -161,6 +169,8 @@ async function run(
         const readiness=(async()=>{
           if(!await abortable(client!.connected,signal))throw new Error('Client connection failed');
           await fixture!.waitForStarted(signal);
+          if(config.phase==='upload')await fixture!.waitForUpload(signal);
+          if(config.phase==='sse'&&!await abortable(client!.firstEvent,signal))throw new InvalidScenarioError('SSE ended before complete event');
           if(config.phase==='stream'&&!await abortable(client!.firstChunk,signal))throw new InvalidScenarioError('Stream ended before chunk');
         })();
         const early=client.terminal.then(outcome=>{
@@ -177,9 +187,11 @@ async function run(
     async action(ctx){
       if(!client||!fixture)throw new Error('Owned URL setup incomplete');
       if(contract.action==='client-deadline')await delay(config.deadline,undefined,{signal:ctx.signal});
+      if(config.phase==='upload')await fixture.waitForUpload(ctx.signal);
       checkPhase();
       if(!ctx.markAction(contract.action))throw new Error('Action marker rejected');
       if(contract.action==='connected'){
+        if(config.phase==='upload'&&!client.finishUpload())throw new InvalidScenarioError('Upload did not remain pending');
         if(!fixture.release())throw new InvalidScenarioError('Controlled dependency already settled');
       }else if(!client.abort())throw new InvalidScenarioError('Client disconnect did not occur');
     },
