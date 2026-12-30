@@ -1,22 +1,20 @@
 # CancelContract
 
-**Verify that abandoned HTTP requests actually stop downstream work.**
+**Verify that abandoned requests actually stop downstream work.**
 
-CancelContract is a zero-runtime-dependency testing library for Node.js backends. It creates real local HTTP requests, deliberately disconnects the client or triggers its deadline, and independently checks whether the controlled upstream operation cancels and releases resources. A normal-completion control prevents a broken endpoint that never starts the work from falsely passing.
+CancelContract is a zero-runtime-dependency Node.js testing library. It runs real local client requests, observes actual downstream work, deliberately disconnects the client or simulates a timeout, and checks that the operation cancels and releases resources. Automatic normal-completion controls and independently observed evidence prevent false passes.
 
 ## Installation
 
-Node.js **22.24+ (22.x)** or **24.14+ (24.x)**, with ESM or CommonJS, JavaScript or TypeScript. Add CancelContract only to your testing dependencies:
+Node.js **22.24+ (22.x) or 24.14+ (24.x)**, JavaScript/TypeScript, ESM/CommonJS.
 
 ~~~bash
 npm install --save-dev cancel-contract
 ~~~
 
-Version 0.1.0 is an early release with intentionally scoped HTTP testing capabilities. If you want to test from a checkout, use [the source installation](#build-and-test-from-source) below. No server setup, production middleware, runtime dependency or paid account is required to run tests.
+This branch prepares version 0.2.0. Use the source installation below until the new release is published. The previously published 0.1.0 remains unchanged.
 
-## Quickstart
-
-Configure your existing app once. Then test each GET route using only its path.
+## Quickstart: configure once, test any supported route
 
 ~~~js
 import test from 'node:test';
@@ -27,100 +25,108 @@ const check = createCancellationTester({
   app: url => createApp({ searchUrl: url })
 });
 
-test('abandoned search releases its upstream', () => check('/api/search'));
-test('abandoned recommendations cancel', () => check('/api/recommendations'));
+test('abandoned search cancels', () => check('/api/search'));
+test('recommendations cancel', () => check('/api/recommendations'));
 ~~~
 
-Run your usual test runner:
+Run `node --test` or your existing test runner. Return your real Node HTTP/Express handler with its dependency URL configured, without calling listen; CancelContract owns the listeners. Each route must actually call the controlled dependency. With CommonJS, replace the import with `const { createCancellationTester } = require('cancel-contract')`.
 
-~~~bash
-node --test
-~~~
-
-Use an ordinary Node HTTP handler or Express app factory that accepts the upstream service URL. Adapt one line to your app's configuration. Do not call listen inside the factory. The helper starts and cleans up its own test servers. Each tested route must actually use the controlled HTTP dependency.
-
-For a single test, the equivalent is:
-
-~~~js
-import { assertCancellation } from 'cancel-contract';
-
-await assertCancellation({
-  app: url => createApp({ searchUrl: url }),
-  path: '/api/search'
-});
-~~~
-
-CommonJS projects use the same API with synchronous module loading, without a second build or dynamic import:
-
-~~~js
-const test = require('node:test');
-const { createCancellationTester } = require('cancel-contract');
-const { createApp } = require('./app.cjs');
-
-const check = createCancellationTester({
-  app: url => createApp({ searchUrl: url })
-});
-test('abandoned search', () => check('/api/search'));
-~~~
-
-Both can be used with Vitest or another compatible async test runner. For complete runnable applications see [plain Node](https://github.com/itsmessc/cancel-contract/tree/main/examples/node-http) and [Express](https://github.com/itsmessc/cancel-contract/tree/main/examples/express).
-
-## What is tested?
-
-1. A controlled downstream HTTP operation starts.
-2. The app and client successfully complete a connected positive control.
-3. A fresh instance handles a real request. CancelContract waits for downstream work to start, then disconnects the client.
-4. The fixture must independently observe cancellation and resource release within the configured deadline.
-5. Cleanup is checked separately, so forced teardown never repairs a failed observation.
-
-A healthy test passes. A deliberately broken app fails with a readable timeline and stable error code `ERR_CANCEL_CONTRACT`.
-
-## Options
+### Test POST requests, bodies and streaming
 
 ~~~js
 const check = createCancellationTester({
   app: url => createApp({ searchUrl: url }),
-  withinMs: 500,
-  controlWithinMs: 1000,
-  upstreamResponse: {
-    body: JSON.stringify({ items: [] }),
-    contentType: 'application/json'
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ query: 'example' }),
+  withinMs: 500
+});
+await check('/api/search');
+~~~
+
+Supports GET, POST, PUT, PATCH, DELETE; bounded headers and text/binary payloads, normal responses, real SSE data events, and staged incomplete uploads. For individual requests use `assertCancellation({app, path, ...options})`. The normal control uses a separate timing allowance. See [HTTP harness](docs/HTTP-HARNESS.md) for upload and SSE details.
+
+### Several HTTP dependencies
+
+~~~js
+import { createMultiCancellationTester } from 'cancel-contract';
+
+const check = createMultiCancellationTester({
+  dependencies: ['search', 'recommendations'],
+  app: urls => createApp({
+    searchUrl: urls.search,
+    recommendationsUrl: urls.recommendations
+  })
+});
+await check('/api/search');
+~~~
+
+Each of 2–16 concurrently started dependencies is observed independently; one ignored operation fails the test. Use [explicit contracts](docs/CORE-CONTRACT.md) for sequential dependencies or mixed durable-work policies.
+
+### Real framework server and URL
+
+~~~js
+import { createUrlCancellationTester } from 'cancel-contract';
+import { createServer } from 'node:http';
+
+const check = createUrlCancellationTester({
+  start({ upstreamUrl, listen }) {
+    return listen(createServer(createApp({ searchUrl: upstreamUrl })));
   }
 });
+await check(baseUrl => new URL('/api/search', baseUrl));
 ~~~
 
-| Option | Default / purpose |
+The harness creates the real disposable app URL and tests its listener directly. For frameworks such as Fastify, pass a fresh `app.server` after readiness and register owned resources for cleanup. See [URL testing guide](docs/URL-TESTING.md). Existing arbitrary production URLs are never adopted.
+
+## Choose the right test
+
+| Use case | API |
 | --- | --- |
-| app | Required factory returning a fresh Node/Express handler |
-| path | GET path, default / (for assertCancellation; reusable tester accepts the path directly) |
-| withinMs | 500 ms cancellation observation |
-| controlWithinMs | max(1000 ms, withinMs) for normal completion |
-| phase | pre-headers; use stream to disconnect after the first received chunk |
-| action | disconnect; use client-deadline to simulate a client timeout |
-| clientDeadlineMs | 25 ms for client-deadline, after actual work starts |
-| upstreamResponse | Pre-headers normal-control response; defaults to JSON {"ok":true}, supports body and contentType |
+| Ordinary Node/Express HTTP route | createCancellationTester / assertCancellation |
+| Multiple independent concurrent HTTP dependencies | createMultiCancellationTester |
+| Existing framework's fresh local server | createUrlCancellationTester |
+| Real PostgreSQL query cancellation and pool release | createPostgresCancellationTester / assertPostgresCancellation |
+| HTTPS, HTTP/2, WebSocket (clean or abrupt close) | createProtocolCancellationTester / assertProtocolCancellation |
+| Independent provider-side durable operation status | watchOperation + explicit contract |
+| Custom policies, drivers or evidence | defineContract + assertHttpContract / assertProtocolContract / assertScenario |
 
-Both APIs return the connected and cancellation PASS results on success, or throw a structured assertion error on failure.
+### Real database cancellation
 
-## Advanced contracts
+Use a dedicated disposable PostgreSQL database, a fresh max-one pool and independent observing session. The adapter waits for the actual SQL statement to become active, observes SQL cancellation and verifies the same backend is reusable after lease release. It never cancels SQL itself during the observation window. Your application owns propagation.
 
-Use `defineContract` and `assertHttpContract` for multiple operations, explicit probes, custom cleanup, normal or server deadlines and durable-work policies. Use `runHttpContract` for a structured result instead of an assertion. `assertScenario` / `runContract` provide an explicit custom observation driver. Reports can be formatted or serialized with `formatResult`, `resultJSON` and `toReport`; the JSON schema is exported as `cancel-contract/result.schema.json`.
+Read the complete [PostgreSQL quickstart](docs/POSTGRES.md) for the one-time database and application factory. The existing Node/Express route remains the system under test; pg is consumer-supplied, not a bundled runtime dependency.
 
-See [the developer guide](https://github.com/itsmessc/cancel-contract/blob/main/docs/DEVELOPER-GUIDE.md) for API details and real examples.
+### HTTPS, HTTP/2 and WebSocket
 
-## What this library does not claim
+~~~js
+import { createProtocolCancellationTester } from 'cancel-contract';
 
-- A client-side abort alone does not prove backend cancellation. The simple API independently observes one synthetic HTTP upstream.
-- Real database queries need a genuine database-side cancellation and resource-release probe. A PostgreSQL adapter is planned, not included.
-- For AI services, closing an HTTP connection does not prove remote generation or billing stopped. That requires provider-side evidence.
-- A URL alone cannot verify invisible downstream work. Use a test-only app factory and configurable dependency, or supply independent probes.
-- Only local test-owned HTTP/1.1 GET requests today. No arbitrary production URL testing, HTTPS, HTTP/2, WebSocket, request-body uploads. No monkeypatching or telemetry.
+const check = createProtocolCancellationTester({
+  protocol: 'http2',
+  app: (url, { listenHttp2 }) => listenHttp2(createHttp2Handler(url))
+});
+await check('/search');
+~~~
+
+The secure transport uses a disposable TLS identity and real host/CA verification. HTTP/2 cancellation resets the individual stream while leaving the session open until cleanup. WebSocket tests use a real close handshake or optional abrupt termination. Some WebSocket modes require the user-installed ws package. See [protocol guide](docs/PROTOCOLS.md) for exact combinations, TLS and app setup.
+
+## What a passing test proves
+
+A connected control completes the real app's operation normally. A fresh instance then starts actual downstream work before the client action. Each required independent signal must be observed within the declared bound; cleanup occurs separately and cannot repair missing evidence. No early HTTP error, never-started request or client abort alone counts as success.
+
+A failure throws `ERR_CANCEL_CONTRACT` with a minimized timeline and structured result. Reports contain operation ordinals and timings, not raw URLs, request payloads, SQL, keys or underlying errors. Use `formatResult`, `resultJSON`, `toReport` or the exported JSON Schema `cancel-contract/result.schema.json`.
+
+## Honest boundaries
+
+- Testing only owned local applications and disposable resources is intentional. A bare URL does not reveal invisible work; use the server/fixture integration, a database adapter, or independent probes.
+- Real PostgreSQL verification is scoped to a dedicated single statement, max-one pool lease and independent observer. Other databases, transactions, multiple statements and destroyed/distributed connections need more explicit evidence.
+- The optional durable-state watcher can verify an authoritative provider's cancellation status. Use explicit unknown release evidence when release cannot be observed. HTTP closure does not prove that remote AI generation or billing stopped; billing requires provider-side records. No automatic paid-provider calls.
+- Exact HTTP/1.1, HTTPS, HTTP/2 and WebSocket combinations are documented in the [compatibility guide](docs/COMPATIBILITY.md) and [protocol guide](docs/PROTOCOLS.md). No arbitrary remote testing, global interception or telemetry.
 
 ## Build and test from source
 
 ~~~bash
-git clone https://github.com/itsmessc/cancel-contract.git
-cd cancel-contract
 npm ci --ignore-scripts
 npm run lint
 npm test
@@ -130,25 +136,23 @@ npm run verify:pack -- --publishable-candidate
 npm run verify:consumer -- --publishable-candidate
 ~~~
 
-The pack command writes a checked tarball under `artifacts/publishable/` without publishing it. To install locally in another project, use its full path instead of the registry package. To see the difference immediately:
+The pack step writes a checked tarball under `artifacts/publishable/` without publishing. Install its actual path in a separate project to test the candidate. For genuine PostgreSQL integration, follow the disposable database instructions in [POSTGRES.md](docs/POSTGRES.md) and run `npm run test:postgres`.
 
 ~~~bash
 npm run demo:quickstart
 npm run demo:quickstart -- --broken
+node examples/provider-status/demo.mjs
+node examples/provider-status/demo.mjs --broken
 ~~~
 
-The first exits 0, the second intentionally exits 1 with CONTRACT_VIOLATION.
+Correct demos exit 0; deliberately broken demos intentionally exit 1 with CONTRACT_VIOLATION.
 
 ## Documentation
 
-- [Developer guide](https://github.com/itsmessc/cancel-contract/blob/main/docs/DEVELOPER-GUIDE.md)
-- [Testing walkthrough](https://github.com/itsmessc/cancel-contract/blob/main/docs/TESTING.md)
-- [Core contract semantics](https://github.com/itsmessc/cancel-contract/blob/main/docs/CORE-CONTRACT.md)
-- [HTTP harness](https://github.com/itsmessc/cancel-contract/blob/main/docs/HTTP-HARNESS.md)
-- [Compatibility and limitations](https://github.com/itsmessc/cancel-contract/blob/main/docs/COMPATIBILITY.md)
-- [Roadmap](https://github.com/itsmessc/cancel-contract/blob/main/docs/ROADMAP.md)
-- [Changelog](https://github.com/itsmessc/cancel-contract/blob/main/CHANGELOG.md)
+- [Developer guide](docs/DEVELOPER-GUIDE.md), [testing walkthrough](docs/TESTING.md)
+- [HTTP and SSE/uploads](docs/HTTP-HARNESS.md), [owned URL server](docs/URL-TESTING.md)
+- [Real PostgreSQL](docs/POSTGRES.md), [HTTPS/HTTP2/WebSocket](docs/PROTOCOLS.md)
+- [Independent status and multiple dependencies](docs/OBSERVATION.md)
+- [Core semantics](docs/CORE-CONTRACT.md), [compatibility](docs/COMPATIBILITY.md), [roadmap](docs/ROADMAP.md), [changelog](CHANGELOG.md)
 
-Feedback and contributions are welcome via [GitHub issues](https://github.com/itsmessc/cancel-contract/issues).
-
-MIT license.
+MIT license. Feedback and reproducible cases are welcome at [GitHub issues](https://github.com/itsmessc/cancel-contract/issues).

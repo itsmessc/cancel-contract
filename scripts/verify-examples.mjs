@@ -14,3 +14,11 @@ for(const example of ['node-http','express']){
     console.log(example+'/'+demo+' '+expected+' exit '+result.status);
   }
 }
+for(const broken of [false,true]){
+  const result=spawnSync(process.execPath,['examples/provider-status/demo.mjs',...(broken?['--broken']:[])],{cwd:root,encoding:'utf8',timeout:10000});
+  if(result.error)throw result.error;
+  const output=(result.stdout??'')+(result.stderr??'');
+  const expected=broken?'CONTRACT_VIOLATION':'PASS';
+  if(result.status!==(broken?1:0)||!output.includes(expected)||!output.includes('servers=0, sockets=0, exchanges=0, timers=0'))throw new Error('Provider status verification failed: '+output);
+  console.log('provider-status '+expected+' exit '+result.status);
+}

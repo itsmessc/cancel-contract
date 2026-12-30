@@ -76,7 +76,11 @@
     "LICENSE",
     "CHANGELOG.md",
     "docs/TESTING.md",
-    "docs/POSTGRES.md"
+    "docs/POSTGRES.md",
+    "docs/OBSERVATION.md",
+    "docs/URL-TESTING.md",
+    "docs/PROTOCOLS.md",
+    "examples/provider-status/*.mjs"
   ],
   "repository": {
     "type": "git",

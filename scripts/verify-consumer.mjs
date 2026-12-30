@@ -22,7 +22,7 @@ try{
   writeFileSync(join(cwd,'package.json'),JSON.stringify({name:'cancelcontract-clean-consumer',version:'0.0.0',private:true,type:'module'},null,2)+'\n');
   const env={...isolatedConfig(cwd),CANCELCONTRACT_EXPECT_VERSION:manifest.version,CANCELCONTRACT_EXPECT_PRIVATE:String(mode.private)};
   const npmOptions={env};
-  for(const name of ['smoke.test.mjs','simple.test.mjs','commonjs.test.cjs','express.test.mjs','types.ts','commonjs.cts','tsconfig.json'])copyFileSync(join(root,'tests/consumer',name),join(cwd,name));
+  for(const name of ['smoke.test.mjs','simple.test.mjs','expanded.test.mjs','commonjs.test.cjs','express.test.mjs','types.ts','commonjs.cts','tsconfig.json'])copyFileSync(join(root,'tests/consumer',name),join(cwd,name));
   console.log('Packed consumer: '+process.version+' '+process.platform+' sha256='+manifest.sha256);
   console.log(npm(['install','--offline','--ignore-scripts','--no-audit','--no-fund','--save-exact',file],cwd,npmOptions).trim());
   const installed=join(cwd,'node_modules','cancel-contract');
@@ -31,7 +31,7 @@ try{
   const before=JSON.parse(npm(['ls','--omit=dev','--all','--json'],cwd,npmOptions));
   assert.deepEqual(Object.keys(before.dependencies??{}),['cancel-contract']);
   assert.deepEqual(Object.keys(before.dependencies['cancel-contract'].dependencies??{}),[]);
-  console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs','commonjs.test.cjs'],cwd,{env}).trim());
+  console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs','expanded.test.mjs','commonjs.test.cjs'],cwd,{env}).trim());
   const nodeTypes=process.versions.node.startsWith('22.')?'22.20.8':'24.19.5';
   console.log(npm(['install','--ignore-scripts','--no-audit','--no-fund','--save-dev','--save-exact',
     'typescript@5.9.3','@types/node@'+nodeTypes,'express@5.3.0','vitest@5.1.2','ajv@8.21.0'],cwd,npmOptions).trim());
@@ -49,6 +49,15 @@ try{
       assert.ok(output.includes(expected)&&output.includes('servers=0, sockets=0, exchanges=0, timers=0'),output);
       console.log('Installed '+example+'/'+demo+' '+expected+' exit '+p.status);
     }
+  }
+  for(const broken of [false,true]){
+    const p=spawnSync(process.execPath,[join(installed,'examples','provider-status','demo.mjs'),...(broken?['--broken']:[])],{cwd,env,encoding:'utf8',timeout:15000});
+    if(p.error)throw p.error;
+    const output=(p.stdout??'')+(p.stderr??'');
+    const expected=broken?'CONTRACT_VIOLATION':'PASS';
+    assert.equal(p.status,broken?1:0,output);
+    assert.ok(output.includes(expected)&&output.includes('servers=0, sockets=0, exchanges=0, timers=0'),output);
+    console.log('Installed provider-status '+expected+' exit '+p.status);
   }
   const tree=JSON.parse(npm(['ls','--omit=dev','--all','--json'],cwd,npmOptions));
   assert.deepEqual(Object.keys(tree.dependencies??{}),['cancel-contract']);

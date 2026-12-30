@@ -38,3 +38,32 @@ jobs:
       - run: npm run verify:pack -- --publishable-candidate
       - run: npm run verify:consumer -- --publishable-candidate
       - run: npm audit --audit-level=low
+
+  postgres-contract:
+    name: PostgreSQL 18.3 / real query cancellation
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:18.3@sha256:a145910d7079e9fbf73e6df19d5fcca0ce59d747cf7d97ac772bff28c3759c32
+        env:
+          POSTGRES_USER: cancelcontract
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: cancelcontract_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U cancelcontract -d cancelcontract_test"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      CANCELCONTRACT_DISPOSABLE_PG_URL: postgresql://cancelcontract:disposable-test-only@127.0.0.1:55432/cancelcontract_test
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24.14.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:postgres
