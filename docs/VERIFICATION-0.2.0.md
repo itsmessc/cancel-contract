@@ -1,6 +1,7 @@
 # 0.2.0 candidate verification
+## Initial integrated candidate (historical ef0029b)
 
-The published 0.1.0 release is unchanged. This record covers the prepared next-release source and inspected tarball, not a published npm version.
+The published 0.1.0 release is unchanged. This section covers the earlier prepared candidate source and inspected tarball, not the expanded final candidate or a published npm version.
 
 - Windows x64, Node 24.14.0, npm 11.9.0: clean dependency install; lint; 211 source tests (54 core, 140 integration, 13 independent M0 regressions, 4 Vitest); explicit API/typechecking; all ten healthy/broken demo exits; repeated exact tarball inspection.
 - Fresh independent installed tarball: 19 node:test and 6 Express/Vitest tests; both TypeScript module formats checked; all ten installed demo exits and zero runtime dependencies. Source and installed consumer dependency audits reported zero known vulnerabilities at test time.

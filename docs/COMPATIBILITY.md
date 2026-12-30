@@ -8,7 +8,7 @@ CancelContract 0.2 supports the Node 22.x line from 22.24.0 and the Node 24.x li
 | --- | --- |
 | HTTP/1.1 handler and owned URL | GET/POST/PUT/PATCH/DELETE, bounded headers and full text/binary bodies, pre-headers, stream chunk, actual SSE data event, staged partial upload, disconnect/client deadline and mandatory connected control |
 | Multi-dependency HTTP | 2–16 configured independent upstreams, explicit per-route subsets, all HTTP/1.1 phases when every selected dependency has real start/partial evidence |
-| PostgreSQL | Real single text statement on dedicated max-one pool, separate observer, exact SQL cancellation + reusable lease, pre-headers supported HTTP methods/full body, connected/disconnect/client deadline |
+| PostgreSQL | Real single tracked text statement on dedicated max-one pool, optional explicit BEGIN/COMMIT/ROLLBACK, separate observer, exact SQL cancellation + verified transaction end and reusable lease, pre-headers supported HTTP methods/full body, connected/disconnect/client deadline |
 | HTTPS / HTTP2 | Real verified TLS (HTTPS and TLS HTTP2), h2c, stream reset or socket cancellation, pre-headers/stream/SSE/held upload, bounded methods and headers; actual complete event or partial upstream evidence required |
 | WebSocket | Local ws:// and wss://, open/message, clean close and optional abrupt terminate, independent downstream work observation; consumer-supplied ws for secure/abrupt modes |
 | Provider status | OpenAI background response helper via caller-supplied retrieval, or generic authoritative durable exact operation status; explicitly unknown release can never satisfy required release |

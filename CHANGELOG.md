@@ -5,7 +5,7 @@
 - Expanded HTTP/1.1 GET/POST/PUT/PATCH/DELETE, bounded headers and full bodies, real SSE events and independently observed incomplete uploads.
 - Added shared CommonJS/ESM module identity and installed-consumer declarations.
 - Added reusable multi-dependency route and owned local framework URL testing.
-- Added real PostgreSQL SQLSTATE/activity/connection-reuse checks using a consumer-supplied driver.
+- Added real PostgreSQL SQLSTATE/activity/connection-reuse checks and optional explicit transaction COMMIT/ROLLBACK, verified against actual database state, using a consumer-supplied driver.
 - Added HTTPS, HTTP/2, WebSocket and WSS client actions, actual TLS verification, clean/abrupt WS closure and bounded HTTP methods/body support for HTTPS/H2.
 - Added independently observed durable operation status watcher and OpenAI background-response route helper, including explicit unavailable release. No universal real-provider computation or billing claim.
 - Extended complete SSE and held partial-upload verification to HTTPS and HTTP/2, and multi-dependency route subsets.

@@ -86,7 +86,7 @@ The harness creates the real disposable app URL and tests its listener directly.
 | Ordinary Node/Express HTTP route | createCancellationTester / assertCancellation |
 | Multiple independent concurrent HTTP dependencies | createMultiCancellationTester |
 | Existing framework's fresh local server | createUrlCancellationTester |
-| Real PostgreSQL query cancellation and pool release | createPostgresCancellationTester / assertPostgresCancellation |
+| Real PostgreSQL query cancellation, transaction rollback and pool release | createPostgresCancellationTester / assertPostgresCancellation |
 | HTTPS, HTTP/2, WebSocket and WSS (clean or abrupt close) | createProtocolCancellationTester / assertProtocolCancellation |
 | OpenAI background response cancellation | createOpenAIBackgroundCancellationTester / assertOpenAIBackgroundCancellation |
 | Independent provider-side durable operation status | watchOperation + explicit contract |
@@ -94,7 +94,7 @@ The harness creates the real disposable app URL and tests its listener directly.
 
 ### Real database cancellation
 
-Use a dedicated disposable PostgreSQL database, a fresh max-one pool and independent observing session. The adapter waits for the actual SQL statement to become active, observes SQL cancellation and verifies the same backend is reusable after lease release. It never cancels SQL itself during the observation window. Your application owns propagation.
+Use a dedicated disposable PostgreSQL database, a fresh max-one pool and independent observing session. The adapter waits for the actual SQL statement to become active, observes SQL cancellation and verifies the same backend is reusable after lease release. Optional explicit transaction mode additionally verifies real BEGIN, normal COMMIT or application ROLLBACK on cancellation, and an idle connection; the harness does not repair missing rollback. It never cancels SQL itself during the observation window. Your application owns propagation.
 
 Read the complete [PostgreSQL quickstart](docs/POSTGRES.md) for the one-time database and application factory. The existing Node/Express route remains the system under test; pg is consumer-supplied, not a bundled runtime dependency.
 
@@ -121,7 +121,7 @@ A failure throws `ERR_CANCEL_CONTRACT` with a minimized timeline and structured 
 ## Honest boundaries
 
 - Testing only owned local applications and disposable resources is intentional. A bare URL does not reveal invisible work; use the server/fixture integration, a database adapter, or independent probes.
-- Real PostgreSQL verification is scoped to a dedicated single statement, max-one pool lease and independent observer. Other databases, transactions, multiple statements and destroyed/distributed connections need more explicit evidence.
+- Real PostgreSQL verification is scoped to a dedicated single tracked statement (autocommit or an explicit BEGIN/COMMIT/ROLLBACK transaction), max-one reusable pool lease and independent observer. Other databases, arbitrary multi-statement/nested transactions, convenience pool.query and destroyed/distributed connections need more explicit evidence.
 - The OpenAI background-response route helper automatically checks the exact provider-reported status through your supplied retrieval callback. The optional generic durable-state watcher supports other authoritative status sources. Use explicit unknown release evidence when release cannot be observed. HTTP closure does not prove that remote AI generation or billing stopped; billing requires provider-side records. No automatic paid-provider calls.
 - Exact HTTP/1.1, HTTPS, HTTP/2 and WebSocket combinations are documented in the [compatibility guide](docs/COMPATIBILITY.md) and [protocol guide](docs/PROTOCOLS.md). No arbitrary remote testing, global interception or telemetry.
 
