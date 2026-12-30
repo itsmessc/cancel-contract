@@ -23,7 +23,7 @@ export type { FixtureResponse } from './fixtures/stalled.js';
 export { watchOperation } from './probes/poll.js';
 export type { OperationObserver, OperationObserverOptions, OperationSnapshot, ObservedOperationState } from './probes/poll.js';
 export { createMultiCancellationTester } from './multi.js';
-export type { MultiCancellationOptions } from './multi.js';
+export type { MultiCancellationOptions, MultiCancellationRoute, MultiCancellationTester } from './multi.js';
 
 export type { HttpMethod, HttpPayload, HttpRequestOptions, UploadChunks } from './http/request.js';
 export { createUrlCancellationTester } from './url/tester.js';

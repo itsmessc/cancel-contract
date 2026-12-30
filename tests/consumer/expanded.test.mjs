@@ -66,3 +66,20 @@ test('installed background provider route helper observes exact cancellation wit
   const result=await check('/generate');assert.equal(result.cancellation.status,'PASS');
   assert.ok(result.cancellation.timeline.some(e=>e.kind==='unavailable'&&e.operation===1&&e.signal==='released'));
 });
+
+test('installed multi route subset supports SSE deadline while guard stays unused',async()=>{
+  const check=createMultiCancellationTester({dependencies:['search','suggestions'],phase:'sse',action:'client-deadline',clientDeadlineMs:40,
+    withinMs:300,controlWithinMs:500,app:urls=>(_req,res)=>{
+      const upstream=http.get(urls.search,{agent:false},incoming=>{
+        incoming.on('error',()=>res.destroy());
+        if(res.destroyed){incoming.resume();return;}
+        res.writeHead(200,{'Content-Type':incoming.headers['content-type']});incoming.pipe(res);
+      });
+      upstream.on('error',()=>{if(!res.destroyed)res.destroy();});
+      res.once('close',()=>{if(!res.writableFinished)upstream.destroy();});
+    }});
+  const {connected,cancellation}=await check({path:'/events',dependencies:['search']});
+  assert.equal(connected.status,'PASS');assert.equal(cancellation.status,'PASS');
+  assert.equal(cancellation.action,'client-deadline');assert.equal(cancellation.transport.phase,'sse');
+  assert.equal(cancellation.operations.length,2);
+});

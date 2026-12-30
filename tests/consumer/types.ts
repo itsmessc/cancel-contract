@@ -29,3 +29,10 @@ const post=createCancellationTester({app:_url=>(_req,res)=>{res.end();},method:'
 void post('/events');
 const upload=assertCancellation({app:_url=>(_req,res)=>{res.end();},method:'PUT',phase:'upload',upload:{first:new Uint8Array([1]),rest:new Uint8Array([2])}});
 void upload;
+
+import { createMultiCancellationTester } from 'cancel-contract';
+const multi=createMultiCancellationTester({dependencies:['one','two'],phase:'sse',action:'client-deadline',
+  app:_urls=>(_req,res)=>{res.end();}});
+void multi({path:'/events',dependencies:['one']});
+// @ts-expect-error not one of the configured dependency identifiers
+void multi({path:'/events',dependencies:['three']});
