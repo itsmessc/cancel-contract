@@ -10,13 +10,13 @@ Independent event ledger, bounded HTTP GET cancellation, normal control, simple 
 - Synchronous CommonJS and ESM interoperability on supported Node versions.
 - Multiple independently observed parallel HTTP operations and owned local framework URL tests.
 - Dedicated real PostgreSQL query cancellation and lease-reuse verification.
-- Local HTTPS, HTTP/2, WebSocket and secure WebSocket protocol testing, mandatory positive control and independent downstream evidence.
-- Durable status observer for independently observable asynchronous operations; unknown capability cannot pass a required assertion.
+- Local HTTPS, HTTP/2, WebSocket and secure WebSocket protocol testing; complete SSE and independently observed staged upload parity over HTTPS/H2.
+- Durable status observer and OpenAI background response route helper; unknown capability cannot pass a required assertion.
 
 ## Remaining work where evidence or demand warrants
 
 - Additional databases/drivers, transactions and multi-statement observation, sequential/mixed durable work helpers.
-- Protocol combinations not yet implemented (e.g. held upload/SSE-specific barrier over HTTPS/H2).
+- Additional protocols or topology-specific behavior only when genuine independent evidence is available.
 - Next.js/other runtime and framework-specific integration examples based on real user needs.
 - Provider-specific authoritative API adapters where available; billing requires separate provider-side evidence and is not universally observable.
 

@@ -7,7 +7,8 @@
 - Added reusable multi-dependency route and owned local framework URL testing.
 - Added real PostgreSQL SQLSTATE/activity/connection-reuse checks using a consumer-supplied driver.
 - Added HTTPS, HTTP/2, WebSocket and WSS client actions, actual TLS verification, clean/abrupt WS closure and bounded HTTP methods/body support for HTTPS/H2.
-- Added independently observed durable operation status watcher, including explicit unavailable release. No universal real-provider computation or billing claim.
+- Added independently observed durable operation status watcher and OpenAI background-response route helper, including explicit unavailable release. No universal real-provider computation or billing claim.
+- Extended complete SSE and held partial-upload verification to HTTPS and HTTP/2, and multi-dependency route subsets.
 - New integration tests, docs, CI database fixture, and packed-consumer tests. Existing 0.1.0 route API retains its defaults.
 
 ## 0.1.0 (2026-12-30)

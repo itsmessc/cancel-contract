@@ -244,3 +244,4 @@ All payloads are bounded to 64 KiB; binary payloads and headers are snapshotted 
 - Independently observable durable provider status: [watchOperation](OBSERVATION.md). Unknown release is explicitly unavailable and fails a contract requiring release.
 
 For optional integrations, the application supplies pg and (for secure/abrupt WebSocket tests) ws. The package runtime dependency tree remains empty.
+- Provider-confirmed background response cancellation with a reusable route tester: [OpenAI background response guide](AI-PROVIDER.md). The app owns its cancel operation and user supplies independent retrieval; no provider billing or resource-release guarantee is inferred.

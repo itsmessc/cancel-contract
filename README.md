@@ -61,7 +61,7 @@ const check = createMultiCancellationTester({
 await check('/api/search');
 ~~~
 
-Each of 2–16 concurrently started dependencies is observed independently; one ignored operation fails the test. Use [explicit contracts](docs/CORE-CONTRACT.md) for sequential dependencies or mixed durable-work policies.
+Each selected dependency is independently observed; one ignored operation fails. Configure 2–16 distinct upstreams, then pass a path for all or an explicit route subset, e.g. check({ path: "/api/search", dependencies: ["search"] }). Unselected endpoints actively reject unexpected calls. Multi tests also support stream/SSE, client deadlines and independently observed partial uploads; sequential or mixed durable-work policies still use [explicit contracts](docs/CORE-CONTRACT.md).
 
 ### Real framework server and URL
 
@@ -88,6 +88,7 @@ The harness creates the real disposable app URL and tests its listener directly.
 | Existing framework's fresh local server | createUrlCancellationTester |
 | Real PostgreSQL query cancellation and pool release | createPostgresCancellationTester / assertPostgresCancellation |
 | HTTPS, HTTP/2, WebSocket and WSS (clean or abrupt close) | createProtocolCancellationTester / assertProtocolCancellation |
+| OpenAI background response cancellation | createOpenAIBackgroundCancellationTester / assertOpenAIBackgroundCancellation |
 | Independent provider-side durable operation status | watchOperation + explicit contract |
 | Custom policies, drivers or evidence | defineContract + assertHttpContract / assertProtocolContract / assertScenario |
 
@@ -109,7 +110,7 @@ const check = createProtocolCancellationTester({
 await check('/search');
 ~~~
 
-The secure transport uses a disposable TLS identity and real host/CA verification. HTTP/2 cancellation resets the individual stream while leaving the session open until cleanup. WebSocket tests use a real close handshake or optional abrupt termination. HTTPS and HTTP/2 support bounded methods, headers and full bodies. Secure/abrupt WebSocket modes require the user-installed ws package. See [protocol guide](docs/PROTOCOLS.md) for exact combinations, TLS and app setup.
+The secure transport uses a disposable TLS identity and real host/CA verification. HTTP/2 cancellation resets the individual stream while leaving the session open until cleanup. WebSocket tests use a real close handshake or optional abrupt termination. HTTPS and HTTP/2 support bounded methods, headers and bodies, complete SSE event barriers and independently observed staged partial uploads. Only the controlled client action is performed; H2 cancellation uses a stream reset, not a session teardown. Secure/abrupt WebSocket modes require the user-installed ws package. See [protocol guide](docs/PROTOCOLS.md) for exact combinations, TLS and app setup.
 
 ## What a passing test proves
 
@@ -121,7 +122,7 @@ A failure throws `ERR_CANCEL_CONTRACT` with a minimized timeline and structured 
 
 - Testing only owned local applications and disposable resources is intentional. A bare URL does not reveal invisible work; use the server/fixture integration, a database adapter, or independent probes.
 - Real PostgreSQL verification is scoped to a dedicated single statement, max-one pool lease and independent observer. Other databases, transactions, multiple statements and destroyed/distributed connections need more explicit evidence.
-- The optional durable-state watcher can verify an authoritative provider's cancellation status. Use explicit unknown release evidence when release cannot be observed. HTTP closure does not prove that remote AI generation or billing stopped; billing requires provider-side records. No automatic paid-provider calls.
+- The OpenAI background-response route helper automatically checks the exact provider-reported status through your supplied retrieval callback. The optional generic durable-state watcher supports other authoritative status sources. Use explicit unknown release evidence when release cannot be observed. HTTP closure does not prove that remote AI generation or billing stopped; billing requires provider-side records. No automatic paid-provider calls.
 - Exact HTTP/1.1, HTTPS, HTTP/2 and WebSocket combinations are documented in the [compatibility guide](docs/COMPATIBILITY.md) and [protocol guide](docs/PROTOCOLS.md). No arbitrary remote testing, global interception or telemetry.
 
 ## Build and test from source
@@ -152,7 +153,7 @@ Correct demos exit 0; deliberately broken demos intentionally exit 1 with CONTRA
 - [Developer guide](docs/DEVELOPER-GUIDE.md), [testing walkthrough](docs/TESTING.md)
 - [HTTP and SSE/uploads](docs/HTTP-HARNESS.md), [owned URL server](docs/URL-TESTING.md)
 - [Real PostgreSQL](docs/POSTGRES.md), [HTTPS/HTTP2/WebSocket](docs/PROTOCOLS.md)
-- [Independent status and multiple dependencies](docs/OBSERVATION.md)
+- [Independent status and multiple dependencies](docs/OBSERVATION.md), [OpenAI background response testing](docs/AI-PROVIDER.md)
 - [Core semantics](docs/CORE-CONTRACT.md), [compatibility](docs/COMPATIBILITY.md), [roadmap](docs/ROADMAP.md), [changelog](CHANGELOG.md)
 
 MIT license. Feedback and reproducible cases are welcome at [GitHub issues](https://github.com/itsmessc/cancel-contract/issues).

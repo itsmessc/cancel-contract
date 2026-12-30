@@ -89,7 +89,8 @@ async function verify(o:ReturnType<typeof normalize>,path:string,usedIds:Set<str
         };
         const handler=await o.app(Object.freeze({
           reportResponseId(id:string){
-            if(!accepting||!dispatched||reported||typeof id!=='string'||!/^resp_[A-Za-z0-9_-]{1,256}$/.test(id)||usedIds.has(id)||usedIds.size>=4096)return invalid();
+            if(!accepting)return; // Evidence after observation/cleanup cannot affect the sealed result.
+            if(!dispatched||reported||typeof id!=='string'||!/^resp_[A-Za-z0-9_-]{1,256}$/.test(id)||usedIds.has(id)||usedIds.size>=4096)return invalid();
             reported=true;usedIds.add(id);observed.resolve(id);
           },
           onCleanup(hook:(signal:AbortSignal)=>void|Promise<void>){
