@@ -24,3 +24,8 @@ const simple=assertCancellation({app:_url=>(_req,res)=>{res.end();},path:'/searc
 void simple;
 const check=createCancellationTester({app:_url=>(_req,res)=>{res.end();}});
 void check('/search');
+
+const post=createCancellationTester({app:_url=>(_req,res)=>{res.end();},method:'POST',body:'{}',headers:{'Content-Type':'application/json'},phase:'sse'});
+void post('/events');
+const upload=assertCancellation({app:_url=>(_req,res)=>{res.end();},method:'PUT',phase:'upload',upload:{first:new Uint8Array([1]),rest:new Uint8Array([2])}});
+void upload;

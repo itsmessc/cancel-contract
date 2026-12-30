@@ -32,3 +32,35 @@ test('one-time setup, then just pass the route',async()=>{
   const result=await check('/search');
   assert.equal(result.cancellation.status,'PASS');
 });
+
+test('installed tester supports POST JSON and SSE over local HTTP',async()=>{
+  const seen=[];
+  const result=await assertCancellation({method:'POST',path:'/events',phase:'sse',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'synthetic'}),withinMs:300,controlWithinMs:500,
+    app:url=>async(req,res)=>{
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      seen.push([req.method,JSON.parse(Buffer.concat(chunks).toString())]);
+      const outgoing=http.get(url,{agent:false},upstream=>{
+        upstream.on('error',()=>res.destroy());
+        if(res.destroyed){upstream.resume();return;}
+        res.writeHead(200,{'Content-Type':upstream.headers['content-type']});upstream.pipe(res);
+      });
+      outgoing.on('error',()=>{if(!res.destroyed)res.destroy();});
+      res.once('close',()=>{if(!res.writableFinished)outgoing.destroy();});
+    }});
+  assert.deepEqual(seen,[['POST',{name:'synthetic'}],['POST',{name:'synthetic'}]]);
+  assert.equal(result.cancellation.status,'PASS');assert.equal(result.cancellation.transport.phase,'sse');
+});
+test('installed tester observes incomplete uploads, connected receives rest, cancellation does not',async()=>{
+  const bodies=[];
+  const result=await assertCancellation({method:'POST',phase:'upload',upload:{first:'begin',rest:'end'},withinMs:300,controlWithinMs:500,
+    app:url=>(req,res)=>{
+      const chunks=[];bodies.push(chunks);req.on('data',chunk=>chunks.push(chunk));
+      const outgoing=http.request(url,{agent:false,method:'POST',headers:{'Content-Length':req.headers['content-length']}},upstream=>{
+        upstream.on('error',()=>res.destroy());if(res.destroyed){upstream.resume();return;}upstream.pipe(res);
+      });
+      outgoing.on('error',()=>{if(!res.destroyed)res.destroy();});
+      res.once('close',()=>{if(!res.writableFinished)outgoing.destroy();});req.pipe(outgoing);
+    }});
+  assert.equal(result.connected.status,'PASS');assert.equal(result.cancellation.status,'PASS');
+  assert.deepEqual(bodies.map(chunks=>Buffer.concat(chunks).toString()),['beginend','begin']);
+});

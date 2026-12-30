@@ -3,9 +3,12 @@ import type { IncomingMessage, ClientRequest } from 'node:http';
 import type { Socket } from 'node:net';
 import type { Probe, Signal } from '../core/types.js';
 import { deferred } from './wait.js';
+import type { HttpPayload, HttpRequestOptions } from './request.js';
+import { byteLength } from './request.js';
+import { FirstSseEvent } from './sse.js';
 
 export type ExchangeOutcome = 'completed' | 'cancelled' | 'failed';
-export interface ExchangeOptions {
+export interface ExchangeOptions extends HttpRequestOptions {
   readonly probe?: Probe;
   readonly expectedStatus?: number;
   readonly onResponse?: (response: IncomingMessage) => void | Promise<void>;
@@ -19,6 +22,9 @@ export class HttpExchange {
   readonly #onFault: () => void;
   readonly #connected = deferred<boolean>();
   readonly #chunk = deferred<boolean>();
+  readonly #event = deferred<boolean>();
+  #sse: FirstSseEvent | undefined;
+  #uploadRest: HttpPayload | undefined;
   readonly #done = deferred<ExchangeOutcome>();
   readonly #closed = deferred<void>();
   #socket: Socket | undefined;
@@ -36,14 +42,23 @@ export class HttpExchange {
     this.#probe = options.probe;
     this.#onFault = onFault;
     this.#expected = options.expectedStatus ?? 200;
+    this.#uploadRest=options.upload?.rest;
+    const headers:Record<string,string>={...options.headers,Connection:'close'};
+    if(options.upload)headers['Content-Length']=String(byteLength(options.upload.first)+byteLength(options.upload.rest));
+    else if(options.body!==undefined)headers['Content-Length']=String(byteLength(options.body));
     this.#req = request({
-      hostname: '127.0.0.1', port, path, method: 'GET', agent: false,
-      headers: { Connection: 'close' },
+      hostname: '127.0.0.1', port, path, method: options.method??'GET', agent: false,
+      headers,
     }, response => {
       this.#response = response;
       this.#responseClosed = false;
       this.#headers = response.statusCode ?? 0;
-      response.on('data', () => {
+      const ct=response.headers['content-type'];
+      if(typeof ct==='string' && /^text\/event-stream(?:\s*;|$)/i.test(ct.trim()))this.#sse=new FirstSseEvent();
+      else this.#event.resolve(false);
+      response.on('data', (chunk:Buffer|string) => {
+        if(this.#sse?.push(chunk))this.#event.resolve(true);
+        else if(this.#sse?.exhausted)this.#event.resolve(false);
         if (this.#chunks === 0) this.#chunk.resolve(true);
         this.#chunks++;
       });
@@ -79,7 +94,8 @@ export class HttpExchange {
       if (!this.#outcome && !this.#response) this.#settle(this.#intentional && this.#started ? 'cancelled' : 'failed');
       this.#checkReleased(onClose);
     });
-    this.#req.end();
+    if(options.upload)this.#req.write(options.upload.first);
+    else this.#req.end(options.body);
   }
   #emit(signal: Signal): void {
     try { this.#probe?.emit(signal); } catch { this.#onFault(); }
@@ -91,6 +107,7 @@ export class HttpExchange {
     this.#done.resolve(outcome);
     this.#connected.resolve(false);
     this.#chunk.resolve(false);
+    this.#event.resolve(false);
   }
   #checkReleased(onClose: () => void): void {
     if (this.#released || !this.#requestClosed || !this.#responseClosed || !this.#socketClosed) return;
@@ -102,6 +119,17 @@ export class HttpExchange {
   }
   get connected(): Promise<boolean> { return this.#connected.promise; }
   get firstChunk(): Promise<boolean> { return this.#chunk.promise; }
+  get firstEvent(): Promise<boolean> { return this.#event.promise; }
+  get hasSseEvent(): boolean { return this.#sse?.seen??false; }
+  get uploadPending():boolean{return this.#uploadRest!==undefined&&!this.#requestClosed&&!this.#outcome;}
+  /** Finish the staged request only for a connected positive control. */
+  finishUpload():boolean{
+    if(!this.uploadPending)return false;
+    const rest=this.#uploadRest;
+    this.#uploadRest=undefined;
+    this.#req.end(rest);
+    return true;
+  }
   get terminal(): Promise<ExchangeOutcome> { return this.#done.promise; }
   get closed(): Promise<void> { return this.#closed.promise; }
   get statusCode(): number | null { return this.#headers; }

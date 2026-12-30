@@ -72,7 +72,7 @@ function projectTransport(value: unknown): HttpContractResult['transport'] {
   const t = fields(value);
   const r = fields(t.cleanupResources);
   return Object.freeze({
-    phase: pick(t.phase,['pre-headers','stream'] as const),
+    phase: pick(t.phase,['pre-headers','stream','sse','upload'] as const),
     clientOperation: integer(t.clientOperation,1,64),
     statusCode: t.statusCode === null ? null : integer(t.statusCode,100,599),
     chunksSeen: integer(t.chunksSeen,0),

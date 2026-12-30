@@ -316,7 +316,9 @@
           "type": "string",
           "enum": [
             "pre-headers",
-            "stream"
+            "stream",
+              "sse",
+              "upload"
           ]
         },
         "clientOperation": {

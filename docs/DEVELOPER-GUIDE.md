@@ -24,20 +24,25 @@ test('search cancels cleanly', async () => {
 });
 ~~~
 
-The factory receives the URL of a disposable HTTP dependency, not a mock object. Return your real Node HTTP handler or Express app (sync or async); do not call listen or start a second server. Supply the URL through the existing config or dependency injection. In tests, don't use production credentials or URLs. A factory is called twice, with a separate loopback listener in each run. Normal completion is mandatory before testing cancellation; a missing dependency start, wrong route, non-200 response, repeated fixture call or premature termination fails instead of allowing a misleading pass. The entire pair is owned by the harness, except resources the caller creates itself. For app-owned cleanup hooks use the advanced API.
+The factory receives the URL of a disposable HTTP dependency, not a mock object. Return your real Node HTTP handler or Express app (sync or async); do not call listen or start a second server. Supply the URL through the existing config or dependency injection. In tests, don't use production credentials or URLs. A factory is called twice, with a separate loopback listener in each run. Normal completion is mandatory before testing cancellation; a missing dependency start, wrong route, unexpected response status, repeated fixture call or premature termination fails instead of allowing a misleading pass. The entire pair is owned by the harness, except resources the caller creates itself. For app-owned cleanup hooks use the advanced API.
 
 | Option | Purpose |
 |---|---|
 | app | Required function (upstreamUrl) => handler; use actual app, not a test-only implementation |
-| path | GET route, default /; query strings allowed, absolute URLs not allowed |
+| path | Local route, default /; query strings allowed, absolute URLs not allowed |
+| method | GET (default), POST, PUT, PATCH or DELETE |
+| headers | Up to 32 text headers; framing and authority headers are owned by the harness |
+| body | String or Uint8Array, maximum 64 KiB; not for GET or upload phase |
+| upload | In upload phase, {first, rest} with non-empty text or bytes, together max 64 KiB |
+| expectedStatus | Connected control and streaming expected 2xx status (default 200) |
 | withinMs | Positive integer cancellation observation bound, default 500 |
 | controlWithinMs | Normal completion bound, default max(1000, withinMs); configurable separately |
-| phase | pre-headers (default) or stream (after a received chunk) |
+| phase | pre-headers (default), stream (first chunk), sse (complete event), or upload (partial body) |
 | action | disconnect (default) or client-deadline |
 | clientDeadlineMs | Optional positive delay after actual work starts for client-deadline only; default 25 |
-| upstreamResponse | For pre-headers, custom {body: string, contentType?: string}, maximum body 64 KiB; default JSON {"ok":true} |
+| upstreamResponse | For pre-headers or upload, custom {body: string, contentType?: string}, maximum body 64 KiB; default JSON {"ok":true} |
 
-It returns an object with connected and cancellation PASS results, or throws a ContractAssertionError from whichever scenario failed (see error.result.action). The fixture models a single HTTP request and can be used for either fetch or ordinary Node HTTP clients. For several routes using the same configured dependency, import createCancellationTester and call it once with the options except path. The returned async function takes only a route path and performs a fresh isolated verification. This is the simplest route-only workflow: no base URL or server start needed. A streaming fixture sends a chunk and then stalls; custom response bodies apply only to pre-headers. Use the advanced API if the app needs a different status code, several independent resources, app-owned cleanup, authentication state, server deadlines, a database/AI probe or durable-work completion. A blocked factory cannot be forcibly terminated.
+It returns an object with connected and cancellation PASS results, or throws a ContractAssertionError from whichever scenario failed (see error.result.action). The fixture models a single HTTP request and can be used for either fetch or ordinary Node HTTP clients. For several routes using the same configured dependency, import createCancellationTester and call it once with the options except path. The returned async function takes only a route path and performs a fresh isolated verification. This is the simplest route-only workflow: no base URL or server start needed. A streaming fixture sends a chunk and then stalls; custom response bodies apply to pre-headers and upload. Use the advanced API if the app needs several independent resources, app-owned cleanup, authentication state, server deadlines, a database/AI probe or durable-work completion. A blocked factory cannot be forcibly terminated.
 
 Operation #1 in the simple report is the independently observed upstream; operation #2 is the actual client. If operation #1 is missing a cancelled/released event before the deadline, fix propagation in the usual application code. The package does not implement that propagation for you. If the connected control fails, first check the route and dependency injection, then whether the fixture's JSON shape is compatible with the application. Adjust the observation window only for legitimate processing time, not to hide ignored cancellation.
 
@@ -187,11 +192,45 @@ The reporter constructs new objects from known fields and validates primitive sh
 
 ## Bounds and capability limits
 
-- Local, caller-owned ephemeral 127.0.0.1 HTTP/1.1 GET only; no arbitrary URL, redirect, HTTPS, HTTP/2, WebSocket, body upload, production endpoint or shared connection pool.
-- Observe the actual dependency start before action. Pre-headers means the client has not yet received headers; streaming means a real successful header and first data chunk received. Use independent observers and explicit source for the server deadline.
+- Local, caller-owned ephemeral 127.0.0.1 HTTP/1.1 GET, POST, PUT, PATCH and DELETE; no arbitrary URL, redirect, production endpoint or shared connection pool.
+- Observe the actual dependency start before action. Pre-headers means the client has not yet received headers; streaming means successful headers and a first chunk received; SSE means a complete data-bearing event received. Upload means an independently observed partial body with remaining bytes held by the client. Use independent observers and explicit source for the server deadline.
 - A cancelled socket proves only that observed transport stopped; it does not prove remote processing, database work, AI usage or billing stopped. Register an explicit validated resource probe for supported operations. Unknown capability is not success.
 - Request-owned work may be should-cancel; accepted durable work may be should-complete. One operation occurrence per probe; no automatic production cancellation or blanket classification of all work.
 - Bounds are finite; required and forbidden events apply within the observation window only. Setup, action and cleanup are independently bounded. Driver code must respect abort signals; a stalled arbitrary promise or blocked synchronous code cannot be forcibly killed.
 - No global process monkeypatches, external service, telemetry, paid request or broad resource destruction. The harness tracks and closes its own scopes, not all handles in a process.
 - Operation limits: up to 63 user operations for HTTP plus reserved client operation, up to 4096 events per ledger. Per scope: 64 listeners, 256 accepted sockets, 256 concurrent client exchanges and 256 owned timers; limit overflow fails closed. Unexpected escaped handler/probe/response errors fail scope verification; scope.after callbacks must be synchronous. An overflow or invalid monotonic clock fails closed.
 - Actual OS/Node versions, CI status and developer dependency policy are documented in [compatibility](COMPATIBILITY.md).
+
+
+## POST, streaming events and partial uploads
+
+~~~ts
+await assertCancellation({
+  app: url => createApp({ generationUrl: url }),
+  path: '/api/generate',
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ prompt: 'synthetic test' }),
+  phase: 'sse'
+});
+~~~
+
+This uses a real HTTP request with a test-only POST body. The SSE fixture supplies a data-bearing event and remains open; a successful trigger requires the client to have parsed a complete event, not a comment-only heartbeat or an unfinished data line. It proves the controlled upstream HTTP operation stopped, not that an AI provider stopped processing or billing. Use a normal app factory that forwards the fixture's events and propagates cancellation.
+
+~~~ts
+await assertCancellation({
+  app: url => createUploadProxy({ upstreamUrl: url }),
+  path: '/api/upload',
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/octet-stream' },
+  phase: 'upload',
+  upload: {
+    first: Uint8Array.of(1, 2),
+    rest: Uint8Array.of(3, 4)
+  }
+});
+~~~
+
+With upload phase, the client deliberately sends only the first bytes while holding the remainder. The default synthetic upstream independently observes actual receipt of an incomplete body. The connected test sends the rest and requires normal completion; the cancellation test never sends the remaining bytes. An app that buffers the entire request before starting any downstream operation cannot satisfy this partial-upload contract. That is an invalid scenario, not a false success. When using advanced runHttpContract, supply waitForUpload as an independent observer that both awaits partial receipt and verifies that receipt remains incomplete at the trigger. Do not simulate this by measuring only client writes.
+
+All payloads are bounded to 64 KiB; binary payloads and headers are snapshotted for both trials. Hop-by-hop/framing/authority headers are blocked and Content-Length/Connection are managed internally. Use only disposable test values. Reports contain neither header names/values nor body bytes.
