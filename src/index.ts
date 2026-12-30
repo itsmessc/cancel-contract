@@ -20,3 +20,5 @@ export type { HttpPhase, StalledUpstream } from './fixtures/stalled.js';
 export { assertCancellation, createCancellationTester } from './simple.js';
 export type { CancellationOptions, CancellationVerification, CancellationTester } from './simple.js';
 export type { FixtureResponse } from './fixtures/stalled.js';
+export { watchOperation } from './probes/poll.js';
+export type { OperationObserver, OperationObserverOptions, OperationSnapshot, ObservedOperationState } from './probes/poll.js';
