@@ -1,19 +1,23 @@
 # Roadmap
 
-## 0.1.0: implemented
+## 0.1.0 (published)
 
-- Independent event ledger, bounded observation and cleanup, typed contracts and structured error/timeline.
-- Local HTTP/1.1 GET disconnect, timeout and streaming harness.
-- Normal-completion positive control, a deliberately broken negative control, and stable classification.
-- Simple app-factory setup and route-only tests with isolated fixtures.
-- Executable Node/Express examples, source and installed-package tests, zero runtime dependencies.
+Independent event ledger, bounded HTTP GET cancellation, normal control, simple Node/Express route API, reports and installed package checks.
 
-## Candidate improvements
+## 0.2.0 development candidate
 
-1. PostgreSQL independent observation adapter: prove a real running query stops and a connection is released, not just an aborted JavaScript promise. Validate against a disposable local database and negative controls.
-2. Additional framework and test-runner examples based on actual user feedback.
-3. Additional independently observable dependencies, including provider-side evidence when available. A transport close alone cannot establish AI billing or computation cessation.
-4. Explore a test-only observation integration for URL-driven testing. Unsupported or missing evidence must be inconclusive, never a fake pass.
-5. Expand transport support only with demonstrated demand and reliable tests.
+- All common HTTP request methods, bounded headers/bodies, actual SSE event and held partial-upload evidence.
+- Synchronous CommonJS and ESM interoperability on supported Node versions.
+- Multiple independently observed parallel HTTP operations and owned local framework URL tests.
+- Dedicated real PostgreSQL query cancellation and lease-reuse verification.
+- Local HTTPS, HTTP/2, WebSocket and secure WebSocket protocol testing, mandatory positive control and independent downstream evidence.
+- Durable status observer for independently observable asynchronous operations; unknown capability cannot pass a required assertion.
 
-No dates or support guarantees are implied by these plans. Please share real use cases and reproducible issues in the repository.
+## Remaining work where evidence or demand warrants
+
+- Additional databases/drivers, transactions and multi-statement observation, sequential/mixed durable work helpers.
+- Protocol combinations not yet implemented (e.g. held upload/SSE-specific barrier over HTTPS/H2).
+- Next.js/other runtime and framework-specific integration examples based on real user needs.
+- Provider-specific authoritative API adapters where available; billing requires separate provider-side evidence and is not universally observable.
+
+Bare production URLs, unverifiable remote computation or billing and unsafe global monkeypatching are intentionally not claimed. Please share real reproducible use cases and feedback.

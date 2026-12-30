@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (development candidate)
+
+- Expanded HTTP/1.1 GET/POST/PUT/PATCH/DELETE, bounded headers and full bodies, real SSE events and independently observed incomplete uploads.
+- Added shared CommonJS/ESM module identity and installed-consumer declarations.
+- Added reusable multi-dependency route and owned local framework URL testing.
+- Added real PostgreSQL SQLSTATE/activity/connection-reuse checks using a consumer-supplied driver.
+- Added HTTPS, HTTP/2, WebSocket and WSS client actions, actual TLS verification, clean/abrupt WS closure and bounded HTTP methods/body support for HTTPS/H2.
+- Added independently observed durable operation status watcher, including explicit unavailable release. No universal real-provider computation or billing claim.
+- New integration tests, docs, CI database fixture, and packed-consumer tests. Existing 0.1.0 route API retains its defaults.
+
 ## 0.1.0 (2026-12-30)
 
 - First normal release: simple route-only cancellation checks after one-time app-factory configuration, with automatic connected and cancellation controls.

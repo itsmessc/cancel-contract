@@ -87,7 +87,7 @@ The harness creates the real disposable app URL and tests its listener directly.
 | Multiple independent concurrent HTTP dependencies | createMultiCancellationTester |
 | Existing framework's fresh local server | createUrlCancellationTester |
 | Real PostgreSQL query cancellation and pool release | createPostgresCancellationTester / assertPostgresCancellation |
-| HTTPS, HTTP/2, WebSocket (clean or abrupt close) | createProtocolCancellationTester / assertProtocolCancellation |
+| HTTPS, HTTP/2, WebSocket and WSS (clean or abrupt close) | createProtocolCancellationTester / assertProtocolCancellation |
 | Independent provider-side durable operation status | watchOperation + explicit contract |
 | Custom policies, drivers or evidence | defineContract + assertHttpContract / assertProtocolContract / assertScenario |
 
@@ -109,7 +109,7 @@ const check = createProtocolCancellationTester({
 await check('/search');
 ~~~
 
-The secure transport uses a disposable TLS identity and real host/CA verification. HTTP/2 cancellation resets the individual stream while leaving the session open until cleanup. WebSocket tests use a real close handshake or optional abrupt termination. Some WebSocket modes require the user-installed ws package. See [protocol guide](docs/PROTOCOLS.md) for exact combinations, TLS and app setup.
+The secure transport uses a disposable TLS identity and real host/CA verification. HTTP/2 cancellation resets the individual stream while leaving the session open until cleanup. WebSocket tests use a real close handshake or optional abrupt termination. HTTPS and HTTP/2 support bounded methods, headers and full bodies. Secure/abrupt WebSocket modes require the user-installed ws package. See [protocol guide](docs/PROTOCOLS.md) for exact combinations, TLS and app setup.
 
 ## What a passing test proves
 

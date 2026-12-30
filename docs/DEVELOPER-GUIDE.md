@@ -234,3 +234,13 @@ await assertCancellation({
 With upload phase, the client deliberately sends only the first bytes while holding the remainder. The default synthetic upstream independently observes actual receipt of an incomplete body. The connected test sends the rest and requires normal completion; the cancellation test never sends the remaining bytes. An app that buffers the entire request before starting any downstream operation cannot satisfy this partial-upload contract. That is an invalid scenario, not a false success. When using advanced runHttpContract, supply waitForUpload as an independent observer that both awaits partial receipt and verifies that receipt remains incomplete at the trigger. Do not simulate this by measuring only client writes.
 
 All payloads are bounded to 64 KiB; binary payloads and headers are snapshotted for both trials. Hop-by-hop/framing/authority headers are blocked and Content-Length/Connection are managed internally. Use only disposable test values. Reports contain neither header names/values nor body bytes.
+
+## Expanded adapters
+
+- One route with several parallel independently observed HTTP dependencies: [createMultiCancellationTester](OBSERVATION.md).
+- Direct local URL server created and owned per scenario, including legitimate framework-created listeners: [createUrlCancellationTester](URL-TESTING.md).
+- Actual PostgreSQL cancellation and same-backend release/reuse: [PostgreSQL guide](POSTGRES.md).
+- Real HTTPS, HTTP/2 and WebSocket/WSS actions: [protocol guide](PROTOCOLS.md).
+- Independently observable durable provider status: [watchOperation](OBSERVATION.md). Unknown release is explicitly unavailable and fails a contract requiring release.
+
+For optional integrations, the application supplies pg and (for secure/abrupt WebSocket tests) ws. The package runtime dependency tree remains empty.

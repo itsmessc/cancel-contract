@@ -1,21 +1,22 @@
 # Compatibility
 
-CancelContract is an early-release Node.js testing package that supports ESM and CommonJS. Supported engine ranges are Node 22.24.0+ in the 22.x line and Node 24.14.0+ in the 24.x line. JavaScript and TypeScript consumers are supported.
-
-## Verified engineering
-
-The core and simplified API introduced in the preceding release candidate were tested locally using Node 24.14.0 with npm 11.9.0 on Windows x64 and Ubuntu WSL2 x64: 128 source tests and 15 independent installed-artifact tests per platform, plus compiler/declaration checks, lint, healthy and deliberately broken demos, and dependency audits. The 11 focused simplified-API tests were also run on Windows Node 22.24.0 and 24.24.0. Those focused runs are not full package-matrix coverage. The repository's hosted CI is configured for Node 22.24.0, 24.14.0 and 24.24.0 on Windows, Linux and macOS; consult Actions for observed results, not implied coverage.
-
-## Module formats
-
-On supported Node.js versions, both `import` and `require('cancel-contract')` load the same synchronous ESM module graph. There is no duplicate CommonJS build or duplicated class/state identity. Node's built-in ESM loading from CommonJS is used, so no compatibility wrapper, transpilation, or runtime dependency is required. Do not disable Node's ESM loading from CommonJS with a runtime flag. TypeScript 5.9.3 with `module: "NodeNext"` and `moduleResolution: "NodeNext"` verifies both ESM imports and the explicitly CommonJS `.cts` form `import cancel = require('cancel-contract')`. Older TypeScript and legacy module resolution are not specifically tested.
+CancelContract 0.2 supports the Node 22.x line from 22.24.0 and the Node 24.x line from 24.14.0. Both ESM and CommonJS use the same synchronous ESM module graph through Node's built-in require(esm) support; no separate module build or duplicate class identity. TypeScript 5.9.3 with NodeNext verifies ESM and CommonJS .cts declarations. Older Node/TypeScript releases, Deno, Bun and browser runtimes are not supported or verified.
 
 ## Scope
 
-- Local test-owned HTTP/1.1 GET only, pre-headers/first received stream chunk, disconnect/client deadline and connected control; an advanced app-controlled server deadline is supported before headers.
-- Actual Node HTTP and Express applications, node:test and Vitest. No built-in database, AI provider, Fastify or Next.js adapter claim.
-- No Deno, Bun or browser runtime support, HTTPS, HTTP/2, WebSockets or upload testing.
-- The simple helper observes one controlled HTTP dependency; advanced callers supply independently verified probes. A socket close is not evidence of a remote provider stopping computation or billing.
-- No runtime dependencies. TypeScript 5.9.3 is used for source compilation. Development tools and dependencies are locked; audit results are time-specific and not a guarantee of security.
+| Capability | Supported combinations |
+| --- | --- |
+| HTTP/1.1 handler and owned URL | GET/POST/PUT/PATCH/DELETE, bounded headers and full text/binary bodies, pre-headers, stream chunk, actual SSE data event, staged partial upload, disconnect/client deadline and mandatory connected control |
+| Multi-dependency HTTP | 2–16 concurrent independent upstreams, pre-headers and bounded full HTTP requests |
+| PostgreSQL | Real single text statement on dedicated max-one pool, separate observer, exact SQL cancellation + reusable lease, pre-headers supported HTTP methods/full body, connected/disconnect/client deadline |
+| HTTPS / HTTP2 | Real verified TLS (HTTPS and TLS HTTP2), h2c, stream reset or socket cancellation, pre-headers/stream, bounded methods/headers/full body; no SSE-specific or held upload barrier here |
+| WebSocket | Local ws:// and wss://, open/message, clean close and optional abrupt terminate, independent downstream work observation; consumer-supplied ws for secure/abrupt modes |
+| Provider status | Caller-supplied authoritative durable, exact operation status; explicitly unknown release can never satisfy required release |
 
-Contributions with reproducible compatibility evidence are welcome.
+Local tests only, never arbitrary production URLs. The simple APIs create mandatory positive normal-completion controls. Advanced custom policies remain available, including app-controlled server deadlines only in the HTTP/1.1 pre-headers scenario. Owned listener checks, observation and resource release are scoped: no global monkeypatching, automatic paid-provider calls or guarantees about remote computation/billing.
+
+## Dependencies and verification
+
+Core runtime dependencies: zero. `pg` and `ws` are development dependencies used to test optional integrations; consumers provide the driver or WebSocket implementation when needed. The PostgreSQL adapter is structural and does not load pg itself. Secure/abrupt WebSocket mode lazily imports the consumer's ws package only when selected.
+
+The published 0.1.0 passed nine hosted jobs on Windows/Ubuntu/macOS with Node 22.24.0, 24.14.0 and 24.24.0. Version 0.2 adds the above capabilities and an actual disposable PostgreSQL CI job. Consult the source release verification record and actual Actions results for the exact candidate/platform checks. Audit results are time-specific, not a guarantee of security.
