@@ -103,7 +103,7 @@ identity. The certificate must be trusted by the CA and include
 actual TLS handshake and enforces certificate and host verification; it does
 not change global TLS settings. It opens one connection, requests a GET path,
 and deliberately destroys only that request/socket when cancelling.
-A completed control requires HTTP 200 and a completed response.
+A completed control requires a completed response with the expected 2xx status (default 200).
 
 ## HTTP/2
 
@@ -115,7 +115,7 @@ wait until the client receives an actual response chunk. Cancellation sends
 requires that reset code and a still-open session to classify cancellation.
 The session is destroyed separately at cleanup. This verifies stream
 cancellation, not multi-stream multiplexing, GOAWAY, cross-origin or a
-production load balancer. A connected control requires a complete 200 response.
+production load balancer. A connected control requires a complete response with the expected 2xx status (default 200).
 
 ## WebSocket
 
@@ -157,12 +157,18 @@ const options = {
 Install `ws` in your own project for this opt-in (`npm install -D ws`);
 CancelContract loads it lazily and does not add a runtime dependency.
 It uses `ws.terminate()` and requires actual abnormal close code 1006.
-The tested development version is ws 8.23.4. The default client needs no
-additional package. The test suite uses the public `ws` upgrade interface
+The tested development version is ws 8.23.4. The default ws:// client needs no additional package. The test suite uses the public `ws` upgrade interface
 to exercise real WebSocket handshake/message/close behavior. Scope-owned raw
 server sockets are closed at cleanup. If your WebSocket implementation
 owns other resources, provide `cleanup(signal)` to release those too.
-Only unencrypted ws:// and a single controlled connection are supported.
+One controlled WebSocket connection is supported. For **secure WebSockets**,
+pass disposable TLS material to `ctx.listenWebSocket(upgrade, testTls)`
+(the same key/cert/ca options as HTTPS). This creates a real wss:// listener
+with certificate/IP verification. Install `ws` as a developer dependency
+for WSS because the built-in WebSocket API cannot accept a per-connection
+test CA. Both clean close and abrupt termination are verified; the optional
+client rejects redirects, enforces payload size and does not change global
+TLS settings.
 
 ## Limits
 
@@ -172,7 +178,10 @@ a broken upstream that remains live until cleanup is classified as a contract
 violation. Test application code must be trusted and use bounded fixture
 payloads. The optional ws client caps its incoming messages; the native
 WebSocket API does not expose such a cap. Use disposable local fixtures only,
-not untrusted production traffic. HTTP protocol requests currently use GET;
-WebSocket application message handling is explicit. These runners do not
-implement HTTP server deadlines, WSS, remote URLs, proxy/retry behavior, or
-provider-side billing evidence.
+not untrusted production traffic. HTTPS and HTTP/2 support GET, POST, PUT, PATCH and DELETE with bounded
+headers/body and optional expectedStatus (2xx, default 200). They use the
+same normalization rules as HTTP/1.1; held/staged upload chunks and SSE
+event-aware barriers remain HTTP/1.1-only. WebSocket application message
+handling is explicit; HTTP method/header/body/status options do not apply
+to WebSocket. These runners do not implement HTTP server deadlines, remote
+URLs, proxy/retry behavior, or provider-side billing evidence.

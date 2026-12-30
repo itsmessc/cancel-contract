@@ -22,7 +22,7 @@ function hop(url,{data,finish,close,cooperative}){
   close(()=>{if(cooperative)upstream.destroy();});
   upstream.end();
 }
-async function scenario({protocol,phase,action='disconnect',cooperative=true,secureH2=false,customTls=tls,initial,webSocketDisconnect,cleanup}){
+async function scenario({protocol,phase,action='disconnect',cooperative=true,secureH2=false,secureWs=false,customTls=tls,initial,webSocketDisconnect,cleanup}){
   let active=()=>0;
   let sessionCloseSeen=false;
   let resetCode;
@@ -50,7 +50,7 @@ async function scenario({protocol,phase,action='disconnect',cooperative=true,sec
         const start=()=>hop(upstream.target.url,{data:chunk=>{if(ws.readyState===1)ws.send(chunk);},finish:()=>{if(ws.readyState===1)ws.close(1000);},
           close:f=>ws.once('close',f),cooperative});
         if(initial===undefined)start();else ws.once('message',data=>{if(data.toString()===initial)start();});
-      }));
+      }),secureWs?customTls:undefined);
     }
     return {target,waitForStarted:upstream.waitForStarted,complete:()=>{if(!upstream.release())throw new Error('release failed');}};
   }};
@@ -165,4 +165,56 @@ test('simple protocol helper automatically performs connected and cancellation c
   const second=await check('/other');assert.equal(second.cancellation.status,'PASS');
   await assert.rejects(assertProtocolCancellation({protocol:'https',withinMs:180,controlWithinMs:200,path:'/search',
     app:(url,{listenHttps})=>listenHttps((_req,res)=>hop(url,{data:chunk=>res.write(chunk),finish:()=>res.end(),close:f=>res.once('close',f),cooperative:false}),tls)}),error=>error.result.status==='CONTRACT_VIOLATION');
+});
+test('secure WebSocket verifies TLS and uses actual clean and abrupt disconnects',async()=>{
+  for(const webSocketDisconnect of ['close','terminate']){
+    const good=await scenario({protocol:'websocket',phase:'message',webSocketDisconnect,secureWs:true,initial:'work'});
+    assert.equal(good.result.status,'PASS',resultJSON(good.result));assert.equal(good.closeCode,webSocketDisconnect==='terminate'?1006:4001);assert.equal(good.active,0);
+    const broken=await scenario({protocol:'websocket',phase:'open',webSocketDisconnect,secureWs:true,cooperative:false});
+    assert.equal(broken.result.status,'CONTRACT_VIOLATION',resultJSON(broken.result));assert.equal(broken.closeCode,webSocketDisconnect==='terminate'?1006:4001);
+  }
+  const control=await scenario({protocol:'websocket',phase:'message',secureWs:true,action:'connected'});
+  assert.equal(control.result.status,'PASS',resultJSON(control.result));assert.equal(control.closeCode,1000);
+});
+test('secure WebSocket rejects trusted certificate for wrong host',async()=>{
+  const wrong={key:Buffer.from(fixture.wrongHostKey,'base64'),cert:Buffer.from(fixture.wrongHostCert,'base64'),ca:Buffer.from(fixture.wrongHostCert,'base64')};
+  const {result}=await scenario({protocol:'websocket',phase:'open',secureWs:true,customTls:wrong});
+  assert.notEqual(result.status,'PASS',resultJSON(result));assert.equal(result.actionMs,null);assert.equal(result.cleanup,'passed');
+});
+test('HTTPS and TLS HTTP/2 carry bounded methods, headers and request bodies into actual app',async()=>{
+  for(const protocol of ['https','http2']){
+    for(const method of ['POST','PUT','PATCH','DELETE']){
+      const payload=Buffer.from('hello '+method);
+      let incoming=0;
+      const check=createProtocolCancellationTester({
+        protocol,method,headers:{'x-test-only':'test-header'},body:payload,expectedStatus:method==='POST'?201:200,withinMs:250,controlWithinMs:300,
+        app:(url,listeners)=>{
+          const start=async (req,res,headers,actualMethod)=>{
+            const chunks=[];for await(const chunk of req)chunks.push(chunk);
+            assert.equal(headers['x-test-only'],'test-header');
+            assert.equal(actualMethod,method);
+            assert.deepEqual(Buffer.concat(chunks),payload);
+            incoming++;
+            hop(url,{data:chunk=>{if(!res.destroyed){
+              if(method==='POST'&&!res.headersSent){if(protocol==='https')res.statusCode=201;else res.respond({':status':201});}
+              res.write(chunk);
+            }},finish:()=>{if(!res.destroyed)res.end();},close:f=>res.once('close',f),cooperative:true});
+          };
+          return protocol==='https'?listeners.listenHttps((req,res)=>start(req,res,req.headers,req.method),tls):
+            listeners.listenHttp2((stream,headers)=>start(stream,stream,headers,headers[':method']),tls);
+        },
+      });
+      const result=await check('/work');
+      assert.equal(result.connected.status,'PASS');
+      assert.equal(result.cancellation.status,'PASS');
+      assert.equal(incoming,2);
+      assert.ok(!resultJSON(result.cancellation).includes('test-header'));
+    }
+  }
+});
+test('protocol HTTP option validation rejects unsafe headers and staged uploads before prepare',async()=>{
+  const opt={protocol:'https',prepare:()=>{throw new Error('must not run');}};
+  for(const bad of [{method:'CONNECT'},{headers:{host:'example.com'}},{body:'GET cannot carry body'},{method:'POST',body:'a'.repeat(65537)},{method:'POST',upload:{first:'a',rest:'b'}},{protocol:'websocket',method:'POST'},{expectedStatus:404},{protocol:'websocket',expectedStatus:200}]){
+    await assert.rejects(runProtocolContract(contract(),{...opt,...bad}),TypeError);
+  }
 });

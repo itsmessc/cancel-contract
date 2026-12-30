@@ -15,6 +15,8 @@ import { HttpScope } from '../http/scope.js';
 import { stalledUpstream, normalizeFixtureResponse } from '../fixtures/stalled.js';
 import type { FixtureResponse } from '../fixtures/stalled.js';
 import { abortable, deferred } from '../http/wait.js';
+import { normalizeRequestFields, byteLength } from '../http/request.js';
+import type { HttpRequestOptions } from '../http/request.js';
 
 export type Protocol = 'https' | 'http2' | 'websocket';
 export type ProtocolPhase = 'pre-headers' | 'stream' | 'open' | 'message';
@@ -37,18 +39,20 @@ export interface ProtocolSetupContext {
   listenHttps(handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>, tls: LocalTls): Promise<ProtocolTarget>;
   listenHttp2(handler: (stream: ServerHttp2Stream, headers: IncomingHttpHeaders) => void | Promise<void>, tls?: LocalTls): Promise<ProtocolTarget>;
   /** Attach a caller-owned WebSocket implementation (e.g. ws noServer handleUpgrade). */
-  listenWebSocket(upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void | Promise<void>): Promise<ProtocolTarget>;
+  listenWebSocket(upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void | Promise<void>, tls?: LocalTls): Promise<ProtocolTarget>;
 }
 export interface PreparedProtocolScenario {
   readonly target: ProtocolTarget;
   waitForStarted(signal: AbortSignal): Promise<void>;
   complete?(): void | Promise<void>;
 }
-export interface ProtocolScenarioOptions {
+export interface ProtocolScenarioOptions extends Omit<HttpRequestOptions,'upload'> {
   readonly protocol: Protocol;
   readonly phase?: ProtocolPhase;
   readonly path?: string;
   readonly clientDeadlineMs?: number;
+  /** Expected successful HTTP response status; defaults to 200. */
+  readonly expectedStatus?: number;
   /** Optional initial string sent upon actual WebSocket open. */
   readonly webSocketMessage?: string;
   /** Optional abrupt TCP termination; requires consumer-installed ws. */
@@ -57,6 +61,15 @@ export interface ProtocolScenarioOptions {
   cleanup?(signal: AbortSignal): void | Promise<void>;
 }
 
+function protocolExpectedStatus(value:unknown,protocol:Protocol):number {
+  if(value===undefined)return 200;
+  if(protocol==='websocket'||typeof value!=='number'||!Number.isInteger(value)||value<200||value>299)throw new TypeError('Invalid expected HTTP status');
+  return value;
+}
+function protocolRequest(fields:Record<string,unknown>, protocol:Protocol):HttpRequestOptions {
+  if(protocol==='websocket'&&(fields.method!==undefined||fields.headers!==undefined||fields.body!==undefined))throw new TypeError('HTTP request options do not apply to WebSocket');
+  return normalizeRequestFields(fields);
+}
 const CLIENT_ID = 'protocolClient';
 const LIMIT = 128;
 type Outcome = 'completed'|'cancelled'|'failed';
@@ -145,12 +158,14 @@ class OwnedScope {
     server.on('stream',(stream,headers)=>{stream.on('error',()=>{});this.#run(stream,()=>handler(stream,headers));});
     return this.#listen(server,material?'https':'http',material?.ca);
   };
-  listenWebSocket: ProtocolSetupContext['listenWebSocket'] = async (upgrade) => {
+  listenWebSocket: ProtocolSetupContext['listenWebSocket'] = async (upgrade, tls) => {
     this.#guard('websocket');
     if(typeof upgrade!=='function')throw new TypeError('WebSocket upgrade handler required');
-    const server=createHttp((_req,res)=>{res.writeHead(426);res.end();});
+    const material=tls===undefined?undefined:tlsOptions(tls);
+    const refusal=(_req:IncomingMessage,res:ServerResponse)=>{res.writeHead(426);res.end();};
+    const server=material?createHttps({key:material.key,cert:material.cert,minVersion:'TLSv1.2'},refusal):createHttp(refusal);
     server.on('upgrade',(req,socket,head)=>{socket.on('error',()=>{});this.#run(socket,()=>upgrade(req,socket,head));});
-    return this.#listen(server,'ws');
+    return this.#listen(server,material?'wss':'ws',material?.ca);
   };
   verifyTarget(target: ProtocolTarget): {url:string; ca:Buffer|undefined} {
     if(this.#closing||this.#target!==target)throw new TypeError('Target must be created by this protocol scope');
@@ -200,19 +215,21 @@ interface Client {
   abort(): boolean;
   cleanup(): Promise<void>;
 }
-function httpsClient(url:string,path:string,ca:Buffer|undefined,probe:Probe,fault:()=>void):Client {
+function httpsClient(url:string,path:string,ca:Buffer|undefined,request:HttpRequestOptions,expectedStatus:number,probe:Probe,fault:()=>void):Client {
   if(!ca)throw new TypeError('Trusted TLS CA required');
   const state=new Evidence(probe,fault);
   let socket: Socket|undefined;
   let res: IncomingMessage|undefined;
   let requestClosed=false,socketClosed=true,responseClosed=true,failed=false;
   const release=()=>{if(requestClosed&&socketClosed&&responseClosed)state.release();};
-  const req=requestHttps(new URL(path,url),{method:'GET',agent:false,headers:{Connection:'close'},ca,rejectUnauthorized:true,minVersion:'TLSv1.2'},response=>{
+  const headers:Record<string,string>={...request.headers,Connection:'close'};
+  if(request.body!==undefined)headers['Content-Length']=String(byteLength(request.body));
+  const req=requestHttps(new URL(path,url),{method:request.method??'GET',agent:false,headers,ca,rejectUnauthorized:true,minVersion:'TLSv1.2'},response=>{
     res=response;responseClosed=false;state.sawHeaders=true;
     response.on('data',()=>state.data());
-    response.once('end',()=>state.settle(response.complete&&response.statusCode===200?'completed':'failed'));
+    response.once('end',()=>state.settle(response.complete&&response.statusCode===expectedStatus?'completed':'failed'));
     response.on('error',()=>{});
-    response.once('close',()=>{responseClosed=true;if(!state.ended)state.settle(state.intentional&&!response.complete&&response.statusCode===200&&!failed?'cancelled':'failed');release();});
+    response.once('close',()=>{responseClosed=true;if(!state.ended)state.settle(state.intentional&&!response.complete&&response.statusCode===expectedStatus&&!failed?'cancelled':'failed');release();});
   });
   req.once('socket',s=>{
     socket=s;socketClosed=false;
@@ -221,11 +238,11 @@ function httpsClient(url:string,path:string,ca:Buffer|undefined,probe:Probe,faul
   });
   req.on('error',()=>{if(!state.intentional)failed=true;});
   req.once('close',()=>{requestClosed=true;if(!res&&!state.ended)state.settle(state.intentional&&state.started&&!failed?'cancelled':'failed');release();});
-  req.end();
+  req.end(request.body);
   const destroy=()=>{res?.destroy();req.destroy();socket?.destroy();};
   return {evidence:state,abort(){if(!state.started||state.ended||state.intentional)return false;state.intentional=true;destroy();return true;},async cleanup(){destroy();await state.released.promise;}};
 }
-function http2Client(url:string,path:string,ca:Buffer|undefined,probe:Probe,fault:()=>void):Client {
+function http2Client(url:string,path:string,ca:Buffer|undefined,request:HttpRequestOptions,expectedStatus:number,probe:Probe,fault:()=>void):Client {
   const state=new Evidence(probe,fault);
   const session=connectH2(url,ca?{ca,rejectUnauthorized:true,minVersion:'TLSv1.2'}:{});
   const sessionClosed=deferred<void>();
@@ -233,7 +250,9 @@ function http2Client(url:string,path:string,ca:Buffer|undefined,probe:Probe,faul
   session.on('error',()=>{sessionFailed=true;});
   session.once('close',()=>{sessionClosed.resolve(undefined);});
   let stream;
-  try{stream=session.request({':method':'GET',':path':path});}catch(error){session.destroy();throw error;}
+  const headers:Record<string,string>={...request.headers,':method':request.method??'GET',':path':path};
+  if(request.body!==undefined)headers['content-length']=String(byteLength(request.body));
+  try{stream=session.request(headers,{endStream:false});}catch(error){session.destroy();throw error;}
   const started=()=>{if(!session.connecting&&!stream.pending&&!sessionFailed)state.start();};
   session.on('connect',started);stream.on('ready',started);
   stream.on('response',h=>{state.sawHeaders=true;status=Number(h[':status']);});
@@ -242,11 +261,11 @@ function http2Client(url:string,path:string,ca:Buffer|undefined,probe:Probe,faul
   stream.once('end',()=>{sawEnd=true;});
   stream.once('close',()=>{
     const code=stream.rstCode;
-    state.settle(state.intentional&&code===h2.NGHTTP2_CANCEL&&!sessionFailed&&!session.destroyed&&!session.closed&&(!state.sawHeaders||status===200)?'cancelled':
-      !state.intentional&&sawEnd&&code===h2.NGHTTP2_NO_ERROR&&status===200&&!sessionFailed?'completed':'failed');
+    state.settle(state.intentional&&code===h2.NGHTTP2_CANCEL&&!sessionFailed&&!session.destroyed&&!session.closed&&(!state.sawHeaders||status===expectedStatus)?'cancelled':
+      !state.intentional&&sawEnd&&code===h2.NGHTTP2_NO_ERROR&&status===expectedStatus&&!sessionFailed?'completed':'failed');
     state.release();
   });
-  stream.end();
+  stream.end(request.body);
   return {evidence:state,abort(){if(!state.started||state.ended||state.intentional||stream.closed||session.destroyed)return false;state.intentional=true;stream.close(h2.NGHTTP2_CANCEL);return true;},async cleanup(){if(!stream.closed)stream.destroy();session.destroy();await Promise.all([state.released.promise,sessionClosed.promise]);}};
 }
 const WS_CANCEL=4001;
@@ -259,17 +278,17 @@ interface OptionalWs {
   close(code?:number): void;
   terminate(): void;
 }
-type WsConstructor=new(url:string,options:{followRedirects:false;maxPayload:number;handshakeTimeout:number})=>OptionalWs;
-async function abruptWebsocketClient(url:string,path:string,initial:string|undefined,probe:Probe,fault:()=>void,signal:AbortSignal):Promise<Client> {
-  // ws is deliberately not a runtime dependency. A caller opting into abrupt
-  // termination installs ws as a developer dependency. No eager import.
+type WsConstructor=new(url:string,options:{followRedirects:false;maxPayload:number;handshakeTimeout:number;ca?:Buffer;rejectUnauthorized?:true;minVersion?:'TLSv1.2'})=>OptionalWs;
+async function optionalWebsocketClient(url:string,path:string,initial:string|undefined,ca:Buffer|undefined,mode:'close'|'terminate',probe:Probe,fault:()=>void,signal:AbortSignal):Promise<Client> {
+  // ws is deliberately not a runtime dependency. WSS or abrupt termination
+  // requires caller-installed ws. No eager import.
   const specifier='ws';
   const module:unknown=await abortable(import(specifier),signal);
   if(signal.aborted)throw new Error('WebSocket setup aborted');
   const constructor=(module as {WebSocket?: unknown}).WebSocket;
   if(typeof constructor!=='function')throw new TypeError('ws WebSocket constructor unavailable');
   const state=new Evidence(probe,fault);
-  const socket=new (constructor as WsConstructor)(new URL(path,url).href,{followRedirects:false,maxPayload:65536,handshakeTimeout:1000});
+  const socket=new (constructor as WsConstructor)(new URL(path,url).href,{followRedirects:false,maxPayload:65536,handshakeTimeout:1000,...(ca?{ca,rejectUnauthorized:true,minVersion:'TLSv1.2'}:{})});
   let failed=false;
   socket.once('open',()=>{
     state.start();
@@ -278,11 +297,11 @@ async function abruptWebsocketClient(url:string,path:string,initial:string|undef
   socket.on('message',()=>state.data());
   socket.on('error',()=>{failed=true;});
   socket.once('close',code=>{
-    state.settle(!failed&&state.intentional&&code===1006?'cancelled':
+    state.settle(!failed&&state.intentional&&code===(mode==='terminate'?1006:WS_CANCEL)?'cancelled':
       !failed&&!state.intentional&&code===1000?'completed':'failed');
     state.release();
   });
-  return {evidence:state,abort(){if(socket.readyState!==1||!state.started||state.ended||state.intentional)return false;state.intentional=true;socket.terminate();return true;},async cleanup(){if(socket.readyState!==3)socket.terminate();await state.released.promise;}};
+  return {evidence:state,abort(){if(socket.readyState!==1||!state.started||state.ended||state.intentional)return false;state.intentional=true;if(mode==='terminate')socket.terminate();else socket.close(WS_CANCEL);return true;},async cleanup(){if(socket.readyState!==3)socket.terminate();await state.released.promise;}};
 }
 function websocketClient(url:string,path:string,initial:string|undefined,probe:Probe,fault:()=>void):Client {
   const state=new Evidence(probe,fault);
@@ -306,12 +325,14 @@ function websocketClient(url:string,path:string,initial:string|undefined,probe:P
 export async function runProtocolContract(contract: Contract, input: ProtocolScenarioOptions): Promise<ContractResult> {
   requireContract(contract);
   if(contract.action==='server-deadline')throw new TypeError('Protocol harness supports disconnect, client-deadline and connected only');
-  const o=object(input,['protocol','phase','path','clientDeadlineMs','webSocketMessage','webSocketDisconnect','prepare','cleanup'],'protocol options');
+  const o=object(input,['protocol','phase','path','clientDeadlineMs','webSocketMessage','webSocketDisconnect','prepare','cleanup','method','headers','body','expectedStatus'],'protocol options');
   const protocol=o.protocol;
   if(protocol!=='https'&&protocol!=='http2'&&protocol!=='websocket')throw new TypeError('Unsupported protocol');
   const phase=o.phase===undefined?(protocol==='websocket'?'open':'pre-headers'):o.phase;
   if(!(protocol==='websocket'?['open','message']:['pre-headers','stream']).includes(phase as string))throw new TypeError('Invalid protocol phase');
   const path=localPath(o.path===undefined?'/':o.path);
+  const request=protocolRequest(o,protocol);
+  const expectedStatus=protocolExpectedStatus(o.expectedStatus,protocol);
   const deadline=o.clientDeadlineMs===undefined?25:o.clientDeadlineMs;
   if(typeof deadline!=='number'||!Number.isInteger(deadline)||deadline<1||deadline>=contract.actionTimeoutMs&&contract.action==='client-deadline'||(o.clientDeadlineMs!==undefined&&contract.action!=='client-deadline'))throw new TypeError('Invalid protocol deadline');
   const wsMode=o.webSocketDisconnect===undefined?'close':o.webSocketDisconnect;
@@ -344,8 +365,8 @@ export async function runProtocolContract(contract: Contract, input: ProtocolSce
       if(contract.action==='connected'&&!scenario.complete)throw new TypeError('Connected completion hook required');
       const target=scope.verifyTarget(scenario.target);
       const probe=ctx.probe(CLIENT_ID),fault=()=>scope.fault();
-      client=protocol==='https'?httpsClient(target.url,path,target.ca,probe,fault):
-        protocol==='http2'?http2Client(target.url,path,target.ca,probe,fault):wsMode==='terminate'?await abruptWebsocketClient(target.url,path,initial as string|undefined,probe,fault,ctx.signal):websocketClient(target.url,path,initial as string|undefined,probe,fault);
+      client=protocol==='https'?httpsClient(target.url,path,target.ca,request,expectedStatus,probe,fault):
+        protocol==='http2'?http2Client(target.url,path,target.ca,request,expectedStatus,probe,fault):(wsMode==='terminate'||target.ca)?await optionalWebsocketClient(target.url,path,initial as string|undefined,target.ca,wsMode,probe,fault,ctx.signal):websocketClient(target.url,path,initial as string|undefined,probe,fault);
       const e=client.evidence;
       const ready=(async()=>{if(!await abortable(e.connected.promise,ctx.signal))throw new Error('Protocol connection failed');
         await scenario!.waitForStarted(ctx.signal);
@@ -390,7 +411,7 @@ export interface ProtocolFixtureVerification {
 export type ProtocolCancellationTester = (path?: string)=>Promise<ProtocolFixtureVerification>;
 /** Configure a real protocol app once; each path executes a normal and cancellation control. */
 export function createProtocolCancellationTester(input: ProtocolFixtureOptions): ProtocolCancellationTester {
-  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse'],'protocol fixture options');
+  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','method','headers','body','expectedStatus'],'protocol fixture options');
   const protocol=o.protocol;
   if(protocol!=='https'&&protocol!=='http2'&&protocol!=='websocket')throw new TypeError('Unsupported protocol');
   const phase=o.phase===undefined?(protocol==='websocket'?'open':'pre-headers'):o.phase;
@@ -409,6 +430,8 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
   const upstreamPhase=phase==='stream'||phase==='message'?'stream':'pre-headers';
   if(upstreamPhase==='stream'&&o.upstreamResponse!==undefined)throw new TypeError('Custom response requires pre-headers fixture');
   const response=upstreamPhase==='pre-headers'?normalizeFixtureResponse(o.upstreamResponse===undefined?{body:'{"ok":true}',contentType:'application/json'}:o.upstreamResponse):undefined;
+  const request=protocolRequest(o,protocol);
+  const expectedStatus=protocolExpectedStatus(o.expectedStatus,protocol);
   const app=o.app as ProtocolFixtureOptions['app'];
   const cleanup=o.cleanup as ProtocolFixtureOptions['cleanup'];
   const run=(path:string,connected:boolean)=>{
@@ -418,7 +441,7 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
         capabilities:['started','cancelled','completed','released','failed'],required:['released']}],
     });
     return assertProtocolContract(contract,{
-      protocol,phase:phase as ProtocolPhase,path,
+      ...request,...(protocol==='websocket'?{}:{expectedStatus}),protocol,phase:phase as ProtocolPhase,path,
       ...(initial===undefined?{}:{webSocketMessage:initial as string}),
       ...(wsMode===undefined?{}:{webSocketDisconnect:wsMode}),
       ...(connected||deadline===undefined?{}:{clientDeadlineMs:deadline as number}),
@@ -438,7 +461,7 @@ export function createProtocolCancellationTester(input: ProtocolFixtureOptions):
   };
 }
 export async function assertProtocolCancellation(input: ProtocolFixtureOptions & {readonly path?:string}):Promise<ProtocolFixtureVerification> {
-  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','path'],'protocol fixture assertion');
+  const o=object(input,['protocol','phase','clientDeadlineMs','webSocketMessage','webSocketDisconnect','cleanup','app','withinMs','controlWithinMs','action','upstreamResponse','path','method','headers','body','expectedStatus'],'protocol fixture assertion');
   const {path,...rest}=o;
   return createProtocolCancellationTester(rest as unknown as ProtocolFixtureOptions)(localPath(path===undefined?'/':path));
 }
