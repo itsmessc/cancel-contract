@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {
   createMultiCancellationTester, createProtocolCancellationTester,
-  createPostgresCancellationTester, watchOperation, defineContract, runContract
+  createPostgresCancellationTester, watchOperation, defineContract, runContract, createOpenAIBackgroundCancellationTester
 } from 'cancel-contract';
 
 test('installed multi-upstream route test independently cancels both requests',async()=>{
@@ -47,4 +47,22 @@ test('installed status watcher supports cancellation-only without fake release',
   assert.ok(!result.timeline.some(e=>e.kind==='signal'&&e.signal==='released'));
   // Import works without installing pg. Invalid config is rejected before any DB calls.
   assert.throws(()=>createPostgresCancellationTester({database:null,app(){}}),TypeError);
+});
+
+test('installed background provider route helper observes exact cancellation without a provider SDK',async()=>{
+  let next=0;const states=new Map();
+  const check=createOpenAIBackgroundCancellationTester({
+    withinMs:150,controlWithinMs:350,intervalMs:10,
+    retrieve:id=>({id,background:true,status:states.get(id)}),
+    app:({reportResponseId,onCleanup})=>{
+      let timer;onCleanup(()=>clearTimeout(timer));
+      return (_req,res)=>{
+        const id='resp_installed_test_'+(++next);states.set(id,'in_progress');reportResponseId(id);
+        timer=setTimeout(()=>{states.set(id,'completed');if(!res.destroyed)res.end();},230);
+        res.once('close',()=>{if(!res.writableFinished){clearTimeout(timer);states.set(id,'cancelled');}});
+      };
+    }
+  });
+  const result=await check('/generate');assert.equal(result.cancellation.status,'PASS');
+  assert.ok(result.cancellation.timeline.some(e=>e.kind==='unavailable'&&e.operation===1&&e.signal==='released'));
 });

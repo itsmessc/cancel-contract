@@ -35,3 +35,5 @@ export { assertPostgresCancellation, createPostgresCancellationTester } from './
 export type { PostgresQueryResult, PostgresQueryClient, PostgresPoolClient, PostgresPool, PostgresTestDatabase, ObservedPostgresClient, ObservedPostgresPool, PostgresCancellationOptions, PostgresCancellationVerification, PostgresCancellationTester } from './postgres.js';
 export { watchOpenAIBackgroundResponse } from './probes/openai.js';
 export type { OpenAIBackgroundObserverOptions } from './probes/openai.js';
+export { createOpenAIBackgroundCancellationTester, assertOpenAIBackgroundCancellation } from './openai-background.js';
+export type { OpenAIBackgroundCancellationOptions, OpenAIBackgroundAppContext } from './openai-background.js';
