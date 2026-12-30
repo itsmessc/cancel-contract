@@ -44,3 +44,18 @@ test('reject duplicate, reserved, malformed and accessor config before app facto
   const check=createMultiCancellationTester({dependencies:deps,app:factory});
   await assert.rejects(check('http://outside.invalid'),TypeError);assert.equal(calls,0);
 });
+
+test('multi-dependency POST request delivers bounded body and honors success status',async()=>{
+  const check=createMultiCancellationTester({dependencies:deps,method:'POST',headers:{'content-type':'application/json'},body:'{"query":"sample"}',expectedStatus:201,
+    app:urls=>async(req,res)=>{
+      let input='';for await(const chunk of req)input+=chunk;
+      assert.equal(req.method,'POST');assert.equal(input,'{"query":"sample"}');
+      const handler=app(urls);
+      // Normal application response status can be non-200.
+      res.statusCode=201;
+      await handler(req,res);
+    }});
+  const result=await check('/search');
+  assert.equal(result.connected.transport.statusCode,201);
+  assert.equal(result.cancellation.status,'PASS');
+});

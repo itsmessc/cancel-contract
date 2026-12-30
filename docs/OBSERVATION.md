@@ -51,7 +51,7 @@ All configured dependencies must actually start, and all must independently
 cancel and release after the real disconnect. The connected control proves
 each completes normally, using the default JSON response or per-dependency
 responses. A single ignored downstream operation fails the test. Supported:
-2 to 16 distinct concurrently started HTTP dependencies, pre-headers GET.
+2 to 16 distinct concurrently started HTTP dependencies, pre-headers phase with supported HTTP methods, headers and bounded full request bodies.
 Sequential dependencies that cannot start simultaneously, mixed durable-work
 policies, and non-HTTP providers require explicit advanced contracts. Each
 dependency has a fresh local scope target and separate evidence.

@@ -2,11 +2,13 @@ import { defineContract } from './core/contract.js';
 import { assertHttpContract } from './assert.js';
 import type { HttpHandler } from './http/scope.js';
 import { dataFields, validatePath } from './http/config.js';
+import { normalizeRequestFields } from './http/request.js';
+import type { HttpRequestOptions } from './http/request.js';
 import { stalledUpstream, normalizeFixtureResponse } from './fixtures/stalled.js';
 import type { FixtureResponse } from './fixtures/stalled.js';
 import type { CancellationVerification, CancellationTester } from './simple.js';
 
-export interface MultiCancellationOptions<K extends string=string> {
+export interface MultiCancellationOptions<K extends string=string> extends Omit<HttpRequestOptions,'upload'> {
   /** Every declared dependency must start before cancellation is triggered. */
   dependencies: readonly K[];
   app(upstreamUrls: Readonly<Record<K,string>>): HttpHandler | Promise<HttpHandler>;
@@ -14,6 +16,7 @@ export interface MultiCancellationOptions<K extends string=string> {
   responses?: Readonly<Partial<Record<K,FixtureResponse>>>;
   withinMs?: number;
   controlWithinMs?: number;
+  expectedStatus?: number;
 }
 const defaultResponse=Object.freeze({body:'{"ok":true}',contentType:'application/json'});
 function bound(value: unknown): number {
@@ -36,12 +39,15 @@ function dependencyIds(value: unknown): readonly string[] {
 
 /** Configure once, test concurrent independent HTTP dependencies using just a route. */
 export function createMultiCancellationTester<const K extends string>(input: MultiCancellationOptions<K>): CancellationTester {
-  const o=dataFields(input,['dependencies','app','responses','withinMs','controlWithinMs'],'multi dependency options');
+  const o=dataFields(input,['dependencies','app','responses','withinMs','controlWithinMs','method','headers','body','expectedStatus'],'multi dependency options');
   const ids=dependencyIds(o.dependencies);
   if(typeof o.app!=='function')throw new TypeError('App factory required');
   const app=o.app as MultiCancellationOptions<K>['app'];
   const withinMs=bound(o.withinMs===undefined?500:o.withinMs);
   const controlWithinMs=bound(o.controlWithinMs===undefined?Math.max(1000,withinMs):o.controlWithinMs);
+  const request=normalizeRequestFields(o);
+  const status=o.expectedStatus;
+  if(status!==undefined&&(typeof status!=='number'||!Number.isInteger(status)||status<200||status>299))throw new TypeError('Invalid expected status');
   const raw=o.responses===undefined?Object.create(null) as Record<string,unknown>:dataFields(o.responses,ids,'dependency responses');
   const responses=new Map(ids.map(id=>[id,normalizeFixtureResponse(raw[id]===undefined?defaultResponse:raw[id])]));
   const contract=(action:'connected'|'disconnect')=>defineContract({
@@ -53,7 +59,7 @@ export function createMultiCancellationTester<const K extends string>(input: Mul
   return async path=>{
     validatePath(path);
     const run=(connected:boolean)=>assertHttpContract(connected?connectedContract:cancelContract,{
-      path,phase:'pre-headers',
+      path,phase:'pre-headers',...request,...(status===undefined?{}:{expectedStatus:status}),
       async prepare({scope,probe}){
         const fixtures=await Promise.all(ids.map(id=>stalledUpstream(scope,probe(id),'pre-headers',responses.get(id)!)));
         const urls=Object.create(null) as Record<K,string>;
