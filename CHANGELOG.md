@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Clarify npm installation and published-version guidance; add a developer pilot guide.
+- Keep CI artifact verification working after an npm version is published.
+- No runtime behavior changes.
+
 ## 0.2.0
 
 - Added a runnable first-use app, positive and broken controls, and documentation drift checks. Clarified controlled HTTP evidence and the limits of database/provider claims.

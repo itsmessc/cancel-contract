@@ -2,7 +2,7 @@
 
 New to the package? Start with the [complete runnable first test](GETTING-STARTED.md). This guide covers the API and advanced contracts.
 
-CancelContract verifies cancellation contracts using local requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install from npm with `npm install --save-dev cancel-contract@0.2.0`. For testing unpublished source changes, see the [testing guide](TESTING.md).
+CancelContract verifies cancellation contracts using local requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install from npm with `npm install --save-dev cancel-contract`. For testing unpublished source changes, see the [testing guide](TESTING.md).
 
 ## CommonJS usage
 

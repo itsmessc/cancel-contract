@@ -27,7 +27,7 @@ Use Node 22.24+ (22.x) or 24.14+ (24.x). Install the published version:
 mkdir cancellation-demo
 cd cancellation-demo
 npm init -y
-npm install --save-dev cancel-contract@0.2.0
+npm install --save-dev cancel-contract
 ~~~
 
 For an unpublished source change, follow the [testing guide](TESTING.md) to

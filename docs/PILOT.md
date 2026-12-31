@@ -7,7 +7,7 @@ slow downstream HTTP service. Do not use production credentials or endpoints.
 ## Get started
 
 1. Use Node 22.24+ (22.x) or 24.14+ (24.x).
-2. In your project, run `npm install --save-dev cancel-contract@0.2.0`.
+2. In your project, run `npm install --save-dev cancel-contract`.
 3. Follow the [getting-started guide](GETTING-STARTED.md) to make a test-only
    app factory that accepts the downstream URL. Return the real handler without
    calling `listen()`. The guide includes a complete Node example.

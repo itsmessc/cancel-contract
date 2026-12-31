@@ -1,6 +1,6 @@
 {
   "name": "cancel-contract",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": false,
   "description": "Test real HTTP request cancellation and independently observed downstream resource release.",
   "type": "module",

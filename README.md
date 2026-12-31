@@ -19,10 +19,10 @@ those claims.
 Requires Node 22.24+ (22.x) or 24.14+ (24.x).
 
 ~~~bash
-npm install --save-dev cancel-contract@0.2.0
+npm install --save-dev cancel-contract
 ~~~
 
-Version 0.2.0 is published on [npm](https://www.npmjs.com/package/cancel-contract).
+The package is available on [npm](https://www.npmjs.com/package/cancel-contract).
 Follow the [complete getting-started guide](docs/GETTING-STARTED.md) for a
 runnable example and a deliberately broken control.
 
