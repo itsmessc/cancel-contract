@@ -21,7 +21,7 @@ computation or bill stopped. See the advanced guides for independent evidence.
 
 ## Install
 
-Use Node 22.24+ (22.x) or 24.14+ (24.x). Once 0.2.0 is published:
+Use Node 22.24+ (22.x) or 24.14+ (24.x). Install the published version:
 
 ~~~bash
 mkdir cancellation-demo
@@ -30,19 +30,8 @@ npm init -y
 npm install --save-dev cancel-contract@0.2.0
 ~~~
 
-If 0.2.0 is not yet on npm, use the source checkout instead:
-
-~~~bash
-npm ci --ignore-scripts
-npm run verify:pack -- --publishable-candidate
-~~~
-
-Then, in your separate demo project, install the generated tarball with its
-absolute path, for example on Windows PowerShell:
-
-~~~powershell
-npm install --save-dev "D:\path\to\cancel-contract-public\artifacts\publishable\cancel-contract-0.2.0.tgz"
-~~~
+For an unpublished source change, follow the [testing guide](TESTING.md) to
+build and install a local tarball in a separate project.
 
 The package is a development dependency. No server needs to be running in
 advance. The test starts and closes its own loopback listeners.

@@ -22,9 +22,9 @@ Requires Node 22.24+ (22.x) or 24.14+ (24.x).
 npm install --save-dev cancel-contract@0.2.0
 ~~~
 
-Version 0.2.0 is not available until published. To test this source candidate,
-follow the [complete getting-started guide](docs/GETTING-STARTED.md) to build
-and install its tarball instead.
+Version 0.2.0 is published on [npm](https://www.npmjs.com/package/cancel-contract).
+Follow the [complete getting-started guide](docs/GETTING-STARTED.md) for a
+runnable example and a deliberately broken control.
 
 Your app must accept a configurable downstream URL and return a Node HTTP
 handler or Express app **without calling listen()**. The test supplies a
@@ -75,7 +75,7 @@ Secure/abrupt WebSocket tests require the optional ws peer. Provider tests
 can incur costs if your own app calls a real provider; no provider calls are
 made automatically. See the linked guides for setup and limits.
 
-## Try the source candidate
+## Run the source examples
 
 ~~~bash
 npm ci --ignore-scripts
@@ -101,7 +101,7 @@ The library cannot forcibly stop arbitrary JavaScript or unreturned
 background work.
 
 [Compatibility](docs/COMPATIBILITY.md) · [Developer API](docs/DEVELOPER-GUIDE.md) ·
-[Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) ·
+[Roadmap](docs/ROADMAP.md) · [Pilot guide](https://github.com/itsmessc/cancel-contract/blob/main/docs/PILOT.md) · [Changelog](CHANGELOG.md) ·
 [GitHub issues](https://github.com/itsmessc/cancel-contract/issues)
 
 MIT license.

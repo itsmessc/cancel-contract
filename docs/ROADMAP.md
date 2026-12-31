@@ -4,7 +4,7 @@
 
 Independent event ledger, bounded HTTP GET cancellation, normal control, simple Node/Express route API, reports and installed package checks.
 
-## 0.2.0 release scope
+## 0.2.0 (published)
 
 - All common HTTP request methods, bounded headers/bodies, actual SSE event and held partial-upload evidence.
 - Synchronous CommonJS and ESM interoperability on supported Node versions.

@@ -1,4 +1,7 @@
-# Publishing CancelContract 0.2.0
+# Publishing CancelContract
+
+**0.2.0 is already published.** Do not publish it again. For a future release,
+update the version and checklist on a release branch before building a new artifact.
 
 This is a maintainer checklist. Preparing, packing and dry-running do not
 publish. The npm version and public dist-tag change only after an authorized
