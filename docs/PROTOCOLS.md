@@ -13,7 +13,7 @@ foreign targets and absolute/nonlocal paths. Setup, action, observation and
 cleanup remain bounded by the declared contract. Responses and messages are not
 included in reports. The harness automatically appends its own protocol client
 operation as the last operation. You cannot emit signals on that operation.
-The report retains the same schema v1 and phase/timeline semantics.
+The report retains the same schema v1 and phase/timeline semantics. Protocol handlers must return their promises. Cleanup closes owned sockets and waits for returned promises; a late rejection fails cleanup and a non-settling handler reaches the cleanup timeout.
 
 ## Quickstart with a real application
 

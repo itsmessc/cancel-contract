@@ -73,11 +73,15 @@ export function watchOperation(probe: Probe, input: OperationObserverOptions): O
     const control=new AbortController();
     const remaining=Math.floor(maxLifetimeMs-(performance.now()-startTime));
     if(remaining<=0)throw new Error('Observation lifetime exceeded');
-    const timer=setTimeout(()=>control.abort(),Math.min(readTimeoutMs,remaining));
+    const readStart=performance.now();
+    const budget=Math.min(readTimeoutMs,remaining);
+    const timer=setTimeout(()=>control.abort(),budget);
     const signal=AbortSignal.any([life.signal,control.signal]);
     try{
       const value=await abortable(Promise.resolve().then(()=>{if(signal.aborted)throw new Error('Observation read aborted');return read(signal);}),signal);
-      if(signal.aborted||performance.now()-startTime>=maxLifetimeMs)throw new Error('Observation read timeout');
+      // A blocked event loop or microtask chain can delay the timer itself.
+      // Check elapsed monotonic time too, before accepting any evidence.
+      if(signal.aborted||performance.now()-readStart>=budget||performance.now()-startTime>=maxLifetimeMs)throw new Error('Observation read timeout');
       return snapshot(value);
     }finally{clearTimeout(timer);}
   }

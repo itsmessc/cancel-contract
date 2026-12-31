@@ -38,7 +38,8 @@ export class HttpExchange {
   #released = false;
   #headers: number | null = null;
   #chunks = 0;
-  constructor(port: number, path: string, options: ExchangeOptions, onClose: () => void, onFault: () => void) {
+  constructor(port: number, path: string, options: ExchangeOptions, onClose: () => void, onFault: () => void,
+    trackResponse?: (task: void | Promise<void>, onFailure: () => void) => void) {
     this.#probe = options.probe;
     this.#onFault = onFault;
     this.#expected = options.expectedStatus ?? 200;
@@ -70,7 +71,14 @@ export class HttpExchange {
         if (!this.#outcome) this.#settle(this.#intentional && !response.complete ? 'cancelled' : 'failed');
         this.#checkReleased(onClose);
       });
-      try { void Promise.resolve(options.onResponse?.(response)).catch(() => { this.#onFault(); this.#req.destroy(); }); } catch { this.#onFault(); this.#req.destroy(); }
+      if (options.onResponse) {
+        const fail = () => { this.#onFault(); this.#req.destroy(); };
+        try {
+          const task = options.onResponse(response);
+          if (trackResponse) trackResponse(task, fail);
+          else void Promise.resolve(task).catch(fail);
+        } catch { fail(); }
+      }
     });
     this.#req.once('socket', socket => {
       this.#socket = socket;

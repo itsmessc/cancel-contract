@@ -4,6 +4,7 @@ import type { Socket } from 'node:net';
 import { HttpExchange } from './exchange.js';
 import type { ExchangeOptions } from './exchange.js';
 import { deferred } from './wait.js';
+import { TrackedTasks } from './tasks.js';
 import { normalizeExchangeOptions, validatePath } from './config.js';
 
 const targetBrand: unique symbol = Symbol('LoopbackTarget');
@@ -37,6 +38,7 @@ export class HttpScope {
   #closing = false;
   #closeTask: Promise<void> | undefined;
   #fault = false;
+  readonly #tasks = new TrackedTasks(() => { this.#fault = true; });
   constructor(){scopeFaults.set(this,()=>{this.#fault=true;});}
   #limit(condition: boolean): void {
     if(condition){this.#fault=true;throw new Error('HTTP scope resource limit exceeded');}
@@ -54,7 +56,7 @@ export class HttpScope {
       if (this.#closing) { res.destroy(); return; }
       const onFailure=()=>{this.#fault=true;res.destroy();};
       try {
-        void Promise.resolve(handler(req, res)).catch(onFailure);
+        this.#tasks.track(handler(req, res), onFailure);
       } catch { onFailure(); }
     });
     // Local-only harness owns timeouts; never use this as a public server.
@@ -86,7 +88,8 @@ export class HttpScope {
     if (port === undefined) throw new TypeError('Target must be created by this HTTP scope');
     const options=normalizeExchangeOptions(input);
     this.#limit(this.#exchanges.size>=limits.exchanges);
-    const exchange = new HttpExchange(port, path, options, () => this.#exchanges.delete(exchange),()=>{this.#fault=true;});
+    const exchange = new HttpExchange(port, path, options, () => this.#exchanges.delete(exchange),()=>{this.#fault=true;},
+      (task, onFailure) => this.#tasks.track(task, onFailure));
     this.#exchanges.add(exchange);
     return exchange;
   }
@@ -151,6 +154,8 @@ export class HttpScope {
       const exchanges = [...this.#exchanges];
       for (const exchange of exchanges) exchange.destroy();
       await Promise.all([...exchanges.map(e => e.closed), ...[...this.#servers].map(s => this.#closeServer(s))]);
+      // A response or socket can close before its async callback settles.
+      await this.#tasks.drain();
       if (this.#fault || Object.values(this.resources()).some(n => n !== 0)) throw new Error('HTTP scope cleanup failed');
     })();
     return this.#closeTask;

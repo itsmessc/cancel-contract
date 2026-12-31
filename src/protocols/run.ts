@@ -12,6 +12,7 @@ import type { Contract, ContractResult, Probe, Signal } from '../core/types.js';
 import { assertContract } from '../assert.js';
 import type { PassedResult } from '../assert.js';
 import { HttpScope } from '../http/scope.js';
+import { TrackedTasks } from '../http/tasks.js';
 import { stalledUpstream, normalizeFixtureResponse } from '../fixtures/stalled.js';
 import type { FixtureResponse } from '../fixtures/stalled.js';
 import { abortable, deferred } from '../http/wait.js';
@@ -118,6 +119,7 @@ class OwnedScope {
   #ca: Buffer | undefined;
   #closing = false;
   #fault = false;
+  readonly #tasks = new TrackedTasks(() => this.fault());
   constructor(protocol: Protocol) { this.#protocol=protocol; }
   fault(): void { this.#fault=true; }
   #guard(protocol: Protocol): void {
@@ -126,7 +128,7 @@ class OwnedScope {
   #run<T extends {destroy(error?:Error): void}>(resource: T, fn: ()=>void|Promise<void>): void {
     if(this.#closing){resource.destroy();return;}
     const fail=()=>{this.fault();resource.destroy();};
-    try{void Promise.resolve(fn()).catch(fail);}catch{fail();}
+    try{this.#tasks.track(fn(),fail);}catch{fail();}
   }
   async #listen(server: Server, scheme: string, ca?: Buffer): Promise<ProtocolTarget> {
     this.#server=server;
@@ -192,6 +194,7 @@ class OwnedScope {
       while(this.#sockets.size){const pending=[...this.#sockets].map(socket=>{const closed=deferred<void>();socket.once('close',()=>closed.resolve(undefined));socket.destroy();return closed.promise;});await Promise.all(pending);}
     })();
     const settled=await Promise.allSettled([protocol,this.http.close()]);
+    await this.#tasks.drain();
     if(this.#fault||settled.some(s=>s.status==='rejected'))throw new Error('Protocol scope cleanup failed');
   }
 }
