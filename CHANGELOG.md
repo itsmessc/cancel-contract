@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- Added a runnable first-use app, positive and broken controls, and documentation drift checks. Clarified controlled HTTP evidence and the limits of database/provider claims.
+
 - Expanded HTTP/1.1 GET/POST/PUT/PATCH/DELETE, bounded headers and full bodies, real SSE events and independently observed incomplete uploads.
 - Added shared CommonJS/ESM module identity and installed-consumer declarations.
 - Added reusable multi-dependency route and owned local framework URL testing.

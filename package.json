@@ -5,7 +5,7 @@
   "description": "Test real HTTP request cancellation and independently observed downstream resource release.",
   "type": "module",
   "scripts": {
-    "test": "npm run test:core && npm run test:integration && npm run test:m0 && npm run test:vitest",
+    "test": "npm run test:core && npm run test:integration && npm run test:m0 && npm run test:vitest && npm run test:beginner",
     "demo:m0": "node spike/demo.mjs",
     "repeat:m0": "node spike/repeat.mjs",
     "build": "tsc -p tsconfig.json",
@@ -27,7 +27,10 @@
     "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs",
     "test:postgres": "npm run build && node --test tests/postgres/*.test.mjs",
     "verify:pnpm-consumer": "node scripts/verify-pnpm-consumer.mjs",
-    "verify:release": "node scripts/verify-release.mjs"
+    "verify:release": "node scripts/verify-release.mjs",
+    "demo:beginner": "npm run build && node examples/getting-started/demo.mjs",
+    "test:beginner": "node --test examples/getting-started/app.test.mjs",
+    "verify:docs": "node scripts/verify-docs.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -85,7 +88,10 @@
     "examples/provider-status/*.mjs",
     "docs/AI-PROVIDER.md",
     "docs/ROADMAP.md",
-    "docs/PUBLISHING.md"
+    "docs/PUBLISHING.md",
+    "docs/GETTING-STARTED.md",
+    "examples/getting-started/*.mjs",
+    "examples/recipes/*.mjs"
   ],
   "repository": {
     "type": "git",

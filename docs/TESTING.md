@@ -1,5 +1,7 @@
 # Testing CancelContract
 
+For a first-time setup with complete app and test files, read [Getting started](GETTING-STARTED.md).
+
 This walkthrough works with a local candidate or the npm registry release, without reaching a real external service. See README for tarball creation and [developer guide](DEVELOPER-GUIDE.md) for the JavaScript/TypeScript API.
 
 ## What the test actually does

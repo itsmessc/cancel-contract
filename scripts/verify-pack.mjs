@@ -44,7 +44,9 @@ function hash(bytes,algorithm,encoding='hex'){return createHash(algorithm).updat
 const fixed=[
   'package.json','README.md','LICENSE','CHANGELOG.md',
   'docs/result.schema.json','docs/DEVELOPER-GUIDE.md','docs/CORE-CONTRACT.md',
-  'docs/ROADMAP.md','docs/PUBLISHING.md','docs/HTTP-HARNESS.md','docs/COMPATIBILITY.md','docs/TESTING.md','docs/POSTGRES.md','docs/OBSERVATION.md','docs/URL-TESTING.md','docs/PROTOCOLS.md','docs/AI-PROVIDER.md',
+  'docs/GETTING-STARTED.md','docs/ROADMAP.md','docs/PUBLISHING.md','docs/HTTP-HARNESS.md','docs/COMPATIBILITY.md','docs/TESTING.md','docs/POSTGRES.md','docs/OBSERVATION.md','docs/URL-TESTING.md','docs/PROTOCOLS.md','docs/AI-PROVIDER.md',
+  'examples/getting-started/app.mjs','examples/getting-started/app.test.mjs','examples/getting-started/demo.mjs',
+  'examples/recipes/multi.mjs','examples/recipes/http2.mjs','examples/recipes/provider-simulation.mjs',
   'examples/node-http/demo.mjs','examples/node-http/scenario.mjs','examples/node-http/app.mjs','examples/node-http/quickstart.mjs',
   'examples/express/demo.mjs','examples/express/scenario.mjs','examples/express/quickstart.mjs','examples/provider-status/demo.mjs',
 ];

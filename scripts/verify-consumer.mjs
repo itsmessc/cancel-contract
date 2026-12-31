@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, copyFileSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, copyFileSync, realpathSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -38,6 +38,20 @@ try{
   const fromInstalled=createRequire(join(installed,'dist','index.js'));
   assert.throws(()=>fromInstalled.resolve('ws'),e=>e.code==='MODULE_NOT_FOUND');
   console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs','expanded.test.mjs','commonjs.test.cjs'],cwd,{env}).trim());
+  // Run the exact beginner guide files in the clean consumer, not the workspace.
+  const beginner=join(cwd,'getting-started');
+  mkdirSync(beginner);
+  for(const name of ['app.mjs','app.test.mjs','demo.mjs']){
+    copyFileSync(join(installed,'examples','getting-started',name),join(beginner,name));
+  }
+  console.log(run(process.execPath,['--test',join(beginner,'app.test.mjs')],cwd,{env}).trim());
+  for(const broken of [false,true]){
+    const p=spawnSync(process.execPath,[join(beginner,'demo.mjs'),...(broken?['--broken']:[])],{cwd,env,encoding:'utf8',timeout:15000});
+    if(p.error)throw p.error;
+    const output=(p.stdout??'')+(p.stderr??'');
+    assert.equal(p.status,broken?1:0,output);
+    assert.ok(output.includes(broken?'CONTRACT_VIOLATION':'PASS')&&output.includes('servers=0, sockets=0, exchanges=0, timers=0'),output);
+  }
   const nodeTypes=process.versions.node.startsWith('22.')?'22.20.8':'24.19.5';
   console.log(npm(['install','--ignore-scripts','--no-audit','--no-fund','--save-dev','--save-exact',
     'typescript@5.9.3','@types/node@'+nodeTypes,'express@5.3.0','vitest@5.1.2','ajv@8.21.0'],cwd,npmOptions).trim());
@@ -55,6 +69,14 @@ try{
       assert.ok(output.includes(expected)&&output.includes('servers=0, sockets=0, exchanges=0, timers=0'),output);
       console.log('Installed '+example+'/'+demo+' '+expected+' exit '+p.status);
     }
+  }
+  for(const recipe of ['multi','http2','provider-simulation'])for(const broken of [false,true]){
+    const p=spawnSync(process.execPath,[join(installed,'examples','recipes',recipe+'.mjs'),...(broken?['--broken']:[])],{cwd,env,encoding:'utf8',timeout:20000});
+    if(p.error)throw p.error;
+    const output=(p.stdout??'')+(p.stderr??'');
+    assert.equal(p.status,broken?1:0,output);
+    assert.ok(output.includes(broken?'CONTRACT_VIOLATION':'PASS'),output);
+    console.log('Installed recipe '+recipe+' '+(broken?'CONTRACT_VIOLATION':'PASS'));
   }
   for(const broken of [false,true]){
     const p=spawnSync(process.execPath,[join(installed,'examples','provider-status','demo.mjs'),...(broken?['--broken']:[])],{cwd,env,encoding:'utf8',timeout:15000});

@@ -1,5 +1,7 @@
 # Developer guide
 
+New to the package? Start with the [complete runnable first test](GETTING-STARTED.md). This guide covers the API and advanced contracts.
+
 CancelContract verifies cancellation contracts using real HTTP/1.1 loopback requests and independently registered lifecycle probes. It does not require a testing framework at runtime. Install with npm install --save-dev cancel-contract@0.2.0. From the source checkout run npm run verify:pack -- --publishable-candidate after npm ci, then install the resulting tarball in another project as shown in the README.
 
 ## CommonJS usage

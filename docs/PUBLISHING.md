@@ -17,6 +17,7 @@ npm ci --ignore-scripts
 npm run lint
 npm test
 npm run typecheck
+npm run verify:docs
 npm run verify:examples
 npm run verify:pnpm-consumer
 npm audit --audit-level=low

@@ -34,6 +34,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run typecheck
+      - run: npm run verify:docs
       - run: npm run verify:examples
       - run: npm run verify:pack -- --publishable-candidate
       - run: npm run verify:consumer -- --publishable-candidate

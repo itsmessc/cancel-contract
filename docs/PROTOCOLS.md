@@ -113,6 +113,8 @@ argument for secure HTTP/2 with CA/IP verification. Use phase `stream` to
 wait until the client receives an actual response chunk. Cancellation sends
 `RST_STREAM(NGHTTP2_CANCEL)` on the one request stream; the HTTP/2 client
 requires that reset code and a still-open session to classify cancellation.
+A server-side HTTP/2 stream can have writableFinished=true after a client reset (rstCode 8). Do not use that flag alone to decide whether to stop upstream work. Inspect the reset code or release the outgoing request on every stream close, as in the [runnable HTTP/2 example](../examples/recipes/http2.mjs).
+
 The session is destroyed separately at cleanup. This verifies stream
 cancellation, not multi-stream multiplexing, GOAWAY, cross-origin or a
 production load balancer. A connected control requires a complete response with the expected 2xx status (default 200).
