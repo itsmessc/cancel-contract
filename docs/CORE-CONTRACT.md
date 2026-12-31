@@ -1,6 +1,6 @@
-# M1 typed contract core
+# Typed contract core
 
-Status: implemented experimental core, not a released API. M2 has supplied the actual HTTP driver and fixtures; see docs/HTTP-HARNESS.md. Keep the M0 spike separate as independent real-transport evidence.
+The typed contract core is the public basis for the HTTP and protocol adapters. See [HTTP harness](HTTP-HARNESS.md) for real loopback fixtures and transport limits.
 
 ## Contract declaration
 
@@ -72,4 +72,4 @@ The example has deliberately synthetic evidence. For meaningful tests, emit only
 
 ## Verification and limits
 
-Build and test with supported Node 22 or 24 versions (see docs/COMPATIBILITY.md) and `npm ci --ignore-scripts`, `npm test`, `npm run typecheck`. Strict public declaration checks (positive and negative) are included. Exact verified versions/platforms are recorded under docs/evidence. No runtime dependency, telemetry, network access, global patching or third-party framework required by the core. No remote performance claims. M3 exact local Node/OS compatibility is recorded in docs/COMPATIBILITY.md; hosted CI has not run. M2 integrates this evaluator with real scoped loopback HTTP/1.1 transport. See docs/HTTP-HARNESS.md for the adapter contract and limits.
+Build and test with supported Node 22 or 24 versions (see docs/COMPATIBILITY.md) and `npm ci --ignore-scripts`, `npm test`, `npm run typecheck`. Strict public declaration checks (positive and negative) are included. See [compatibility](COMPATIBILITY.md) for supported versions and the GitHub Actions results for exact platform evidence. The core requires no third-party runtime dependency, telemetry or global patching. The HTTP adapter uses scoped loopback traffic; see [HTTP harness](HTTP-HARNESS.md) for its contract and limits.

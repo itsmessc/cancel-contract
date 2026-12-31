@@ -17,6 +17,6 @@ Local tests only, never arbitrary production URLs. The simple APIs create mandat
 
 ## Dependencies and verification
 
-Core runtime dependencies: zero. `pg` and `ws` are development dependencies used to test optional integrations; consumers provide the driver or WebSocket implementation when needed. The PostgreSQL adapter is structural and does not load pg itself. Secure/abrupt WebSocket mode lazily imports the consumer's ws package only when selected.
+Core runtime dependencies: zero. `pg` and `ws` are development dependencies used to test optional integrations; consumers provide the driver or WebSocket implementation when needed. The PostgreSQL adapter is structural and does not load pg itself. Secure/abrupt WebSocket mode lazily imports the consumer's ws package only when selected; ws is an optional peer, not a required runtime dependency.
 
 The published 0.1.0 passed nine hosted jobs on Windows/Ubuntu/macOS with Node 22.24.0, 24.14.0 and 24.24.0. Version 0.2 adds the above capabilities and an actual disposable PostgreSQL CI job. Consult the source release verification record and actual Actions results for the exact candidate/platform checks. Audit results are time-specific, not a guarantee of security.

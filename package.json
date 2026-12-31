@@ -26,7 +26,8 @@
     "verify:consumer": "node scripts/verify-consumer.mjs",
     "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs",
     "test:postgres": "npm run build && node --test tests/postgres/*.test.mjs",
-    "verify:pnpm-consumer": "node scripts/verify-pnpm-consumer.mjs"
+    "verify:pnpm-consumer": "node scripts/verify-pnpm-consumer.mjs",
+    "verify:release": "node scripts/verify-release.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -82,7 +83,9 @@
     "docs/URL-TESTING.md",
     "docs/PROTOCOLS.md",
     "examples/provider-status/*.mjs",
-    "docs/AI-PROVIDER.md"
+    "docs/AI-PROVIDER.md",
+    "docs/ROADMAP.md",
+    "docs/PUBLISHING.md"
   ],
   "repository": {
     "type": "git",

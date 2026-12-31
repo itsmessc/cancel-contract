@@ -28,6 +28,19 @@ export function temp(prefix){
     rmSync(path,{recursive:true,force:true});
   }};
 }
+/** Identify the exact source tree used to build an artifact. */
+export function sourceIdentity(){
+  const sourceCommit=run('git',['rev-parse','HEAD']).trim();
+  if(!/^[0-9a-f]{40}$/.test(sourceCommit))throw new Error('Invalid Git commit');
+  const sourceDirty=run('git',['status','--porcelain','--untracked-files=normal']).trim().length!==0;
+  return Object.freeze({sourceCommit,sourceDirty});
+}
+export function requireReleaseSource(manifest,current){
+  if(current.sourceDirty!==false||manifest.sourceDirty!==false||
+      !/^[0-9a-f]{40}$/.test(current.sourceCommit??'')||manifest.sourceCommit!==current.sourceCommit){
+    throw new Error('Release requires a clean matching Git commit; rebuild the artifact after committing changes');
+  }
+}
 export function candidateMode(args=process.argv.slice(2)){
   if(args.length===0)return Object.freeze({private:true,publishable:false});
   if(args.length===1&&args[0]==='--publishable-candidate')return Object.freeze({private:false,publishable:true});

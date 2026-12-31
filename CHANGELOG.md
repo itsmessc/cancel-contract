@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (development candidate)
+## 0.2.0
 
 - Expanded HTTP/1.1 GET/POST/PUT/PATCH/DELETE, bounded headers and full bodies, real SSE events and independently observed incomplete uploads.
 - Added shared CommonJS/ESM module identity and installed-consumer declarations.

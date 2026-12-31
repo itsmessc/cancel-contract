@@ -2,17 +2,17 @@
 
 **Verify that abandoned requests actually stop downstream work.**
 
-CancelContract is a zero-runtime-dependency Node.js testing library. It runs real local client requests, observes actual downstream work, deliberately disconnects the client or simulates a timeout, and checks that the operation cancels and releases resources. Automatic normal-completion controls and independently observed evidence prevent false passes.
+CancelContract is a Node.js testing library with no mandatory runtime dependencies. It runs real local client requests, observes actual downstream work, deliberately disconnects the client or simulates a timeout, and checks that the operation cancels and releases resources. Automatic normal-completion controls and independently observed evidence prevent false passes.
 
 ## Installation
 
 Node.js **22.24+ (22.x) or 24.14+ (24.x)**, JavaScript/TypeScript, ESM/CommonJS.
 
 ~~~bash
-npm install --save-dev cancel-contract
+npm install --save-dev cancel-contract@0.2.0
 ~~~
 
-This branch prepares version 0.2.0. Use the source installation below until the new release is published. The previously published 0.1.0 remains unchanged.
+The examples below target 0.2.0. If that version is not yet available in your registry, build and install the candidate tarball using the source instructions below. Optional secure/abrupt WebSocket tests require `ws` in your project.
 
 ## Quickstart: configure once, test any supported route
 
@@ -135,9 +135,11 @@ npm run typecheck
 npm run verify:examples
 npm run verify:pack -- --publishable-candidate
 npm run verify:consumer -- --publishable-candidate
+npm run verify:release # clean committed source required
+npm run verify:pnpm-consumer # optional; requires pnpm
 ~~~
 
-The pack step writes a checked tarball under `artifacts/publishable/` without publishing. Install its actual path in a separate project to test the candidate. For genuine PostgreSQL integration, follow the disposable database instructions in [POSTGRES.md](docs/POSTGRES.md) and run `npm run test:postgres`.
+The pack step writes a checked tarball under `artifacts/publishable/` without publishing. To test an unpublished candidate, install it with `npm install --save-dev <path-to-cancel-contract-0.2.0.tgz>` in a separate project. See the [publishing checklist](docs/PUBLISHING.md) in the source repository for release verification. For genuine PostgreSQL integration, follow the disposable database instructions in [POSTGRES.md](docs/POSTGRES.md) and run `npm run test:postgres`.
 
 ~~~bash
 npm run demo:quickstart

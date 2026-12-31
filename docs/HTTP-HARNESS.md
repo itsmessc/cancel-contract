@@ -1,8 +1,8 @@
-# M2 real HTTP harness
+# Real HTTP/1.1 harness
 
-Status: implemented experimental local HTTP/1.1 adapter for the strict M1 contract engine. M0's independent spike remains unchanged. The adapter is test tooling, not production cancellation middleware.
+The HTTP/1.1 adapter exercises the typed contract engine against disposable loopback servers. It is test tooling, not production cancellation middleware.
 
-## Quick demonstration
+## Quick demonstration (source checkout)
 
 ~~~sh
 npm ci --ignore-scripts

@@ -1,11 +1,12 @@
 import { readFileSync, readdirSync, lstatSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, relative, sep } from 'node:path';
+import { join, relative, sep, posix } from 'node:path';
 import assert from 'node:assert/strict';
-import { root, npm, run, temp, artifacts, candidateMode, requireCandidateVisibility } from './release-util.mjs';
+import { root, npm, run, temp, artifacts, candidateMode, requireCandidateVisibility, sourceIdentity } from './release-util.mjs';
 
 const manifest=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
 const mode=candidateMode();
+const source=sourceIdentity();
 requireCandidateVisibility(manifest,mode);
 assert.equal(manifest.license,'MIT');
 assert.match(manifest.version,/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-beta\.(?:0|[1-9]\d*))?$/);
@@ -43,7 +44,7 @@ function hash(bytes,algorithm,encoding='hex'){return createHash(algorithm).updat
 const fixed=[
   'package.json','README.md','LICENSE','CHANGELOG.md',
   'docs/result.schema.json','docs/DEVELOPER-GUIDE.md','docs/CORE-CONTRACT.md',
-  'docs/HTTP-HARNESS.md','docs/COMPATIBILITY.md','docs/TESTING.md','docs/POSTGRES.md','docs/OBSERVATION.md','docs/URL-TESTING.md','docs/PROTOCOLS.md','docs/AI-PROVIDER.md',
+  'docs/ROADMAP.md','docs/PUBLISHING.md','docs/HTTP-HARNESS.md','docs/COMPATIBILITY.md','docs/TESTING.md','docs/POSTGRES.md','docs/OBSERVATION.md','docs/URL-TESTING.md','docs/PROTOCOLS.md','docs/AI-PROVIDER.md',
   'examples/node-http/demo.mjs','examples/node-http/scenario.mjs','examples/node-http/app.mjs','examples/node-http/quickstart.mjs',
   'examples/express/demo.mjs','examples/express/scenario.mjs','examples/express/quickstart.mjs','examples/provider-status/demo.mjs',
 ];
@@ -54,6 +55,17 @@ try{
   const built=walk(join(root,'dist'));
   assert.ok(built.length>0&&built.every(f=>/\.(?:js|d\.ts)$/.test(f)),'Unexpected compiled files');
   const allowed=[...fixed,...built.map(f=>'dist/'+f)].sort();
+  // Every local Markdown link shipped to consumers must resolve inside the tarball.
+  const allowedSet=new Set(allowed);
+  for(const file of allowed.filter(f=>f.endsWith('.md'))){
+    const markdown=readFileSync(join(root,file),'utf8');
+    for(const match of markdown.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)){
+      const ref=match[1];
+      if(/^(?:[a-z]+:|#|\/)/i.test(ref))continue;
+      const local=ref.split('#')[0];
+      if(local)assert.ok(allowedSet.has(posix.normalize(posix.join(posix.dirname(file),local))),'Unpacked Markdown link in '+file+': '+ref);
+    }
+  }
   const entries=[];
   for(const id of ['first','second']){
     const dir=join(scratch.path,id);
@@ -103,7 +115,7 @@ try{
     name:manifest.name,version:manifest.version,private:mode.private,license:manifest.license,
     filename:candidate.filename,sha256:candidate.sha256,integrity:candidate.integrity,compressedBytes:candidate.info.size,
     unpackedBytes:candidate.info.unpackedSize,fileCount:allowed.length,reproducible:true,
-    runtimeDependencies:0,optionalPeers:['ws'],files:allowed,
+    runtimeDependencies:0,optionalPeers:['ws'],...source,files:allowed,
   };
   const out=artifacts(mode.publishable);
   copyFileSync(candidate.path,join(out,candidate.filename));
