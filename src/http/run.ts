@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { defineContract, requireContract } from '../core/contract.js';
 import { InvalidScenarioError, runContract } from '../core/run.js';
+import { markCompleted } from '../core/completed.js';
 import type { Contract, ContractResult, Probe } from '../core/types.js';
 import type { HttpPhase } from '../fixtures/stalled.js';
 import { HttpScope } from './scope.js';
@@ -163,8 +164,8 @@ export async function runHttpContract(contract: Contract, input: HttpScenarioOpt
       if (settled.some(s => s.status === 'rejected')) throw new Error('HTTP cleanup failed');
     },
   });
-  return Object.freeze({ ...result, transport: Object.freeze({
+  return markCompleted(Object.freeze({ ...result, transport: Object.freeze({
     phase: options.phase, clientOperation: combined.operations.length,
     statusCode, chunksSeen, cleanupResources: scope.resources(),
-  }) });
+  }) }));
 }

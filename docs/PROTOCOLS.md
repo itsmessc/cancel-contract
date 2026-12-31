@@ -155,7 +155,7 @@ const options = {
 ```
 
 Install `ws` in your own project for this opt-in (`npm install -D ws`);
-CancelContract loads it lazily and does not add a runtime dependency.
+CancelContract loads it lazily as an optional peer, so HTTP-only consumers do not need it. The peer declaration also lets pnpm workspaces resolve the app's own ws installation.
 It uses `ws.terminate()` and requires actual abnormal close code 1006.
 The tested development version is ws 8.23.4. The default ws:// client needs no additional package. The test suite uses the public `ws` upgrade interface
 to exercise real WebSocket handshake/message/close behavior. Scope-owned raw

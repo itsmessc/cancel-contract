@@ -16,9 +16,11 @@ assert.deepEqual(manifest.exports,{
   '.':{types:'./dist/index.d.ts',import:'./dist/index.js',require:'./dist/index.js'},
   './result.schema.json':'./docs/result.schema.json',
 });
-for(const name of ['dependencies','optionalDependencies','peerDependencies','bundledDependencies','bundleDependencies']){
+for(const name of ['dependencies','optionalDependencies','bundledDependencies','bundleDependencies']){
   assert.equal(Object.keys(manifest[name]??{}).length,0,'Unexpected runtime dependency metadata');
 }
+assert.deepEqual(manifest.peerDependencies,{ws:'^8.18.3'},'Unexpected peer dependencies');
+assert.deepEqual(manifest.peerDependenciesMeta,{ws:{optional:true}},'WebSocket peer must remain optional');
 for(const name of ['preinstall','install','postinstall','prepare','prepack','postpack','prepublishOnly','publish','postpublish']){
   assert.equal(manifest.scripts?.[name],undefined,'Unexpected lifecycle hook');
 }
@@ -101,7 +103,7 @@ try{
     name:manifest.name,version:manifest.version,private:mode.private,license:manifest.license,
     filename:candidate.filename,sha256:candidate.sha256,integrity:candidate.integrity,compressedBytes:candidate.info.size,
     unpackedBytes:candidate.info.unpackedSize,fileCount:allowed.length,reproducible:true,
-    runtimeDependencies:0,files:allowed,
+    runtimeDependencies:0,optionalPeers:['ws'],files:allowed,
   };
   const out=artifacts(mode.publishable);
   copyFileSync(candidate.path,join(out,candidate.filename));

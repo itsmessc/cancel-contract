@@ -152,13 +152,13 @@ Runnable examples: `examples/node-http` and `examples/express`. Actual package s
 | runHttpContract(contract, options) | Return structured result for programmatic classification instead of throwing for contract failures |
 | assertScenario(contract, driver) | Run a generic M1 driver, asserting successful observation and cleanup |
 | runContract(contract, driver) | Run a generic M1 driver and return structured outcome |
-| assertContract(result) | Assert an existing **completed** result; returns the narrowed typed PASS result |
+| assertContract(result) | Assert the original in-process **completed** runner result; returns the narrowed typed PASS result |
 | toReport(result) | Produce the normalized allowlisted schema v1 object |
 | formatResult(result) | Human-readable timeline, findings and resource counts |
 | resultJSON(result) | Serialize normalized report deterministically |
 | ContractAssertionError | Catch assertion failures by class or stable code ERR_CANCEL_CONTRACT |
 
-Validation/programmer errors may still throw before a scenario is run. HTTP config and prepared scenario are strict plain own-data objects; unexpected fields and getters are rejected (functions are explicit fields). Options/hooks are snapshotted for the scenario. Async completion and deadline-arming callbacks are awaited. A run returning a failed result is not a thrown assertion until assertContract is used. The assertion requires PASS and completed successful cleanup. Manual evaluate(ledger) with cleanup=not-run is not accepted as completed. The assertion error has a sanitized result and human-readable message; no raw URL, identifier, body, arbitrary metadata or underlying exception is added to them. Conventional Error.stack remains an ordinary runner stack with file/line information.
+Validation/programmer errors may still throw before a scenario is run. HTTP config and prepared scenario are strict plain own-data objects; unexpected fields and getters are rejected (functions are explicit fields). Options/hooks are snapshotted for the scenario. Async completion and deadline-arming callbacks are awaited. A run returning a failed result is not a thrown assertion until assertContract is used. The assertion requires PASS and completed successful cleanup. Pass the original object returned by a runner: copied, manually constructed, or JSON-deserialized reports cannot be asserted. Use toReport or resultJSON for storage and display, not as proof of a completed run. Manual evaluate(ledger) with cleanup=not-run is not accepted as completed. The assertion error has a sanitized result and human-readable message; no raw URL, identifier, body, arbitrary metadata or underlying exception is added to them. Conventional Error.stack remains an ordinary runner stack with file/line information.
 
 ## Understand a failure
 

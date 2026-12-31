@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, copyFileSync, realpathSync } from 'node:fs
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { root, npm, run, temp, artifacts, isolatedConfig, candidateMode, requireCandidateVisibility } from './release-util.mjs';
 
 const mode=candidateMode();
@@ -30,7 +31,12 @@ try{
   assert.equal(lock().packages['node_modules/cancel-contract'].integrity,manifest.integrity);
   const before=JSON.parse(npm(['ls','--omit=dev','--all','--json'],cwd,npmOptions));
   assert.deepEqual(Object.keys(before.dependencies??{}),['cancel-contract']);
-  assert.deepEqual(Object.keys(before.dependencies['cancel-contract'].dependencies??{}),[]);
+  const initialPeers=before.dependencies['cancel-contract'].dependencies??{};
+  assert.ok(Object.keys(initialPeers).every(k=>k==='ws'),'Unexpected runtime dependency');
+  // npm ls can show an uninstalled optional peer as an empty object.
+  assert.deepEqual(initialPeers.ws??{},{});
+  const fromInstalled=createRequire(join(installed,'dist','index.js'));
+  assert.throws(()=>fromInstalled.resolve('ws'),e=>e.code==='MODULE_NOT_FOUND');
   console.log(run(process.execPath,['--test','smoke.test.mjs','simple.test.mjs','expanded.test.mjs','commonjs.test.cjs'],cwd,{env}).trim());
   const nodeTypes=process.versions.node.startsWith('22.')?'22.20.8':'24.19.5';
   console.log(npm(['install','--ignore-scripts','--no-audit','--no-fund','--save-dev','--save-exact',
@@ -61,8 +67,9 @@ try{
   }
   const tree=JSON.parse(npm(['ls','--omit=dev','--all','--json'],cwd,npmOptions));
   assert.deepEqual(Object.keys(tree.dependencies??{}),['cancel-contract']);
-  assert.deepEqual(Object.keys(tree.dependencies['cancel-contract'].dependencies??{}),[]);
-  console.log('Runtime dependency tree: candidate only');
+  const peers=tree.dependencies['cancel-contract'].dependencies??{};
+  assert.ok(Object.keys(peers).every(k=>k==='ws'),'Unexpected runtime dependency');
+  console.log('Runtime dependency tree: no mandatory dependencies; ws is optional');
   console.log(npm(['audit','--audit-level=low','--json'],cwd,npmOptions).trim());
   console.log('Packed consumer verification PASS');
 }finally{scratch.dispose();}

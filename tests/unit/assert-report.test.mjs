@@ -85,6 +85,17 @@ test('schema rejects undeclared fields and invalid normalized values',async()=>{
   assert.equal(validator({...r,timeline:[{...r.timeline[0],body:'something'}]}),false);
   assert.equal(validator({...r,withinMs:0}),false);
 });
+test('assertion rejects fabricated PASS and copied or deserialized results',async()=>{
+  const failed=await (await import('cancel-contract')).runContract(contract,driver({broken:true}));
+  const forged={...failed,status:'PASS',assessment:{status:'PASS',findings:[]}};
+  assert.throws(()=>assertContract(forged),/original result/);
+  const passed=await assertScenario(contract,driver());
+  assert.equal(assertContract(passed),passed);
+  assert.throws(()=>assertContract({...passed}),/original result/);
+  assert.throws(()=>assertContract(JSON.parse(resultJSON(passed))),/original result/);
+  assert.equal(toReport(passed).status,'PASS');
+});
+
 test('assertion rejects internally inconsistent pass reports',async()=>{
   const r=await assertScenario(contract,driver());
   assert.throws(()=>assertContract({...r,cleanup:'failed'}),ContractAssertionError);

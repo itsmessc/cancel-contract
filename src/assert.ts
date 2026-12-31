@@ -1,4 +1,5 @@
 import { runContract } from './core/run.js';
+import { isCompleted } from './core/completed.js';
 import type { ScenarioDriver } from './core/run.js';
 import type { Contract, ContractResult } from './core/types.js';
 import { runHttpContract } from './http/run.js';
@@ -37,6 +38,7 @@ export function assertContract<T extends ContractResult>(result: T): PassedResul
       (report.transport && Object.values(report.transport.cleanupResources).some(n=>n!==0))) {
     throw new ContractAssertionError(report);
   }
+  if (!isCompleted(result)) throw new TypeError('Use the original result returned by a CancelContract runner, not a copied or serialized report');
   return result as PassedResult<T>;
 }
 export async function assertScenario(contract: Contract, driver: ScenarioDriver): Promise<PassedResult> {

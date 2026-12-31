@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import { assertContract } from '../assert.js';
 import type { PassedResult } from '../assert.js';
 import { defineContract } from '../core/contract.js';
+import { markCompleted } from '../core/completed.js';
 import { InvalidScenarioError, runContract } from '../core/run.js';
 import type { Contract } from '../core/types.js';
 import { stalledUpstream, normalizeFixtureResponse } from '../fixtures/stalled.js';
@@ -206,7 +207,7 @@ async function run(
     },
   });
   const resources=scope.resources();
-  return assertContract(Object.freeze({...result,transport:Object.freeze({
+  return assertContract(markCompleted(Object.freeze({...result,transport:Object.freeze({
     phase:config.phase,clientOperation:2,statusCode,chunksSeen,
     cleanupResources:Object.freeze({
       servers:resources.servers+owner.serverCount,
@@ -214,7 +215,7 @@ async function run(
       exchanges:resources.exchanges+exchangeCount,
       timers:resources.timers,
     }),
-  })}));
+  })})));
 }
 
 /**

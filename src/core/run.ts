@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { EventLedger } from './ledger.js';
 import { evaluate } from './evaluate.js';
+import { markCompleted } from './completed.js';
 import type { Action, Contract, ContractResult, Finding, FindingCode, Probe } from './types.js';
 
 export interface ScenarioContext {
@@ -75,11 +76,11 @@ export async function runContract(contract: Contract, driver: ScenarioDriver): P
   ledger.close();
   const cleanupFinding: Finding | undefined = cleanupFailed ?
     Object.freeze({ code: cleanup === 'timeout' ? 'CLEANUP_TIMEOUT' : 'CLEANUP_ERROR' }) : undefined;
-  return Object.freeze({
+  return markCompleted(Object.freeze({
     ...original,
     status: cleanupFailed ? 'CLEANUP_FAILURE' : original.status,
     cleanup: cleanupFailed ? 'failed' : 'passed',
     ...(cleanupFinding ? { cleanupFinding } : {}),
     timeline: ledger.snapshot().events,
-  });
+  }));
 }

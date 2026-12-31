@@ -25,7 +25,8 @@
     "verify:pack": "node scripts/verify-pack.mjs",
     "verify:consumer": "node scripts/verify-consumer.mjs",
     "demo:quickstart": "npm run build && node examples/node-http/quickstart.mjs",
-    "test:postgres": "npm run build && node --test tests/postgres/*.test.mjs"
+    "test:postgres": "npm run build && node --test tests/postgres/*.test.mjs",
+    "verify:pnpm-consumer": "node scripts/verify-pnpm-consumer.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -90,5 +91,13 @@
   "homepage": "https://github.com/itsmessc/cancel-contract#readme",
   "bugs": {
     "url": "https://github.com/itsmessc/cancel-contract/issues"
+  },
+  "peerDependencies": {
+    "ws": "^8.18.3"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
   }
 }

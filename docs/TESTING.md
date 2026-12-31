@@ -66,6 +66,8 @@ npm run verify:consumer -- --publishable-candidate
 
 The first command builds clean runtime JS/declarations and emits an inspected publishable-candidate tarball plus its hashes. The second installs that exact tarball offline into an unrelated temporary npm project, tests public imports, Node HTTP, TypeScript declarations, real Express/Vitest and shipped example exit codes. It subsequently cleans that temporary consumer. No workspace-source link is used.
 
+For an additional isolated pnpm workspace check (requires pnpm on PATH), run `npm run verify:pnpm-consumer`. It packs the package, installs it in separate workspace apps with and without the optional ws peer, and verifies real WSS healthy and broken controls.
+
 For manual installation, use the README's commands in a newly created separate folder, substituting the full path to the candidate tarball on your computer. Generating the tarball does not publish anything; maintainers must approve and publish the exact artifact.
 
 ## 4. Test your own app
