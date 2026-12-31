@@ -38,7 +38,7 @@ jobs:
       - run: npm run verify:examples
       - run: npm run verify:pack -- --publishable-candidate
       - run: npm run verify:consumer -- --publishable-candidate
-      - run: npm run verify:release
+      - run: npm run verify:release -- --artifact-only
       - run: npm audit --audit-level=low
 
   postgres-contract:

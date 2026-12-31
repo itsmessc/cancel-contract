@@ -60,3 +60,10 @@ export function isolatedConfig(cwd){
   writeFileSync(path,'registry=https://registry.npmjs.org/\nignore-scripts=true\n');
   return {...process.env,npm_config_userconfig:path,npm_config_registry:'https://registry.npmjs.org/',npm_config_ignore_scripts:'true'};
 }
+
+/** CI checks the artifact; maintainers additionally dry-run before an unpublished release. */
+export function releaseCheckMode(args=process.argv.slice(2)){
+  if(args.length===0)return 'dry-run';
+  if(args.length===1&&args[0]==='--artifact-only')return 'artifact-only';
+  throw new Error('Unknown release check option');
+}
